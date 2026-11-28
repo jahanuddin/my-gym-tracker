@@ -60,6 +60,7 @@ function program() {
   const completedThisWeek = plan ? state.history.filter(h=>h.programId===plan.id &&
     localDay(new Date(h.date)) >= localDay(monday) && localDay(new Date(h.date)) <= localDay()).length : 0;
   return heading("Program","Choose your training days and the order your routines should repeat.") +
+    `<div class="section-shortcuts">${link("calendar","Calendar")}</div>` +
     (next ? `<section class="panel feature"><h2>Next · ${esc(next.routine.name)}</h2><p>${esc(next.date)} · ${completedThisWeek}/${new Set(selected).size} program workouts this week</p>
       <p class="muted">${next.rotation.map(r=>esc(r.name)).join(" → ")}</p>
       ${button("program-start",state.active ? "Continue unfinished workout" : "Start next program workout")}</section>` : "") +

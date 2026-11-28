@@ -173,7 +173,8 @@ function workouts() {
   if (state.active) {
     const a = state.active, t = totals(a.exercises);
     return heading(a.name, a.id === PUSH_ROUTINE_ID ? "The starting weights are editable. Use loads you can control on each machine." :
-      a.id === PULL_ROUTINE_ID ? "Enter a comfortable load for each machine before completing a set." : "") + (a.gym ? `<p class="muted">${esc(a.gym.name)}</p>` : "") + restSettings() + `<div class="metrics">${metric(t.count+"/"+t.slots,"Sets completed")}${metric(fmt(t.volume)+" kg","Session volume")}<div class="panel"><strong id="duration"></strong><small>Workout time</small></div></div>
+      a.id === PULL_ROUTINE_ID ? "Enter a comfortable load for each machine before completing a set." : "") + (a.gym ? `<p class="muted">${esc(a.gym.name)}</p>` : "") +
+      `<div class="section-shortcuts">${link("library","Exercise library")}</div>` + restSettings() + `<div class="metrics">${metric(t.count+"/"+t.slots,"Sets completed")}${metric(fmt(t.volume)+" kg","Session volume")}<div class="panel"><strong id="duration"></strong><small>Workout time</small></div></div>
     <progress id="set-progress" aria-label="Sets completed" value="${t.count}" max="${t.slots}"></progress>
     <div class="panel row">${button("pause",a.runningSince === null ? "Resume workout" : "Pause workout")}
     ${button("reuse","Use last session’s weights")}${button("reset","Reset workout")}${button("discard","Discard workout",'class="danger"')}${link("deleted","Deleted items")}</div>
@@ -181,7 +182,8 @@ function workouts() {
     <div class="panel">${area("Session notes","notes",a.notes)}${button("finish","Save session",`class="primary" ${t.count === 0 ? "disabled" : ""}`)}</div>`;
   }
   return heading("Workouts","Build a routine or start a saved workout.")+
-    `<div class="row">${button("new","Create routine",'class="primary"')}${link("gyms","Gym profiles")}${state.history.length ? button("repeat","Repeat last workout") : ""}${link("deleted","Deleted items")}</div>`+
+    `<div class="row">${button("new","Create routine",'class="primary"')}${state.history.length ? button("repeat","Repeat last workout") : ""}</div>
+    <div class="section-shortcuts">${link("library","Exercise library")}${link("gyms","Gym profiles")}${link("deleted","Deleted items")}</div>`+
     state.routines.map(r=>`<section class="panel"><h2>${esc(r.name)}</h2><p class="muted">${esc(r.kind)} · ${r.exercises.length} exercises</p><div class="row">
     ${button("start","Start",idAttr(r.id)+' class="primary"')}${button("edit","Edit",idAttr(r.id))}${button("duplicate","Duplicate",idAttr(r.id))}${button("delete-routine","Delete",idAttr(r.id)+' class="danger"')}</div></section>`).join("");
 }
@@ -209,9 +211,9 @@ function analytics() {
     const met = e.sets.every((s,i) => previous.exercise.sets[i]?.done && previous.exercise.sets[i].reps >= s.reps);
     return `<p><strong>${esc(e.name)}</strong> · ${met ? "Targets met. If recovered, consider an extra rep or the smallest available increment." : "Repeat a manageable load until the target reps are comfortable."}</p>`;
   }).join("");
-  return heading("Analytics") + `<div class="grid"><section class="panel"><h2>Personal records</h2><p class="muted">Compare weights on the same machine.</p>${recordList(records(state.history))}</section>
+  return heading("Workout history") + `<div class="grid"><section class="panel"><h2>Personal records</h2><p class="muted">Compare weights on the same machine.</p>${recordList(records(state.history))}</section>
   <section class="panel"><h2>Progression notes</h2>${legacyAdvice || empty("Log a Leg day session to see target comparisons.")}</section></div>
-  <section class="panel"><div class="row between"><h2>Workout history</h2>${link("deleted","Deleted items")}</div>${sortedHistory().map(h=>{
+  <section class="panel"><div class="row between"><h2>Saved sessions</h2>${link("deleted","Deleted items")}</div>${sortedHistory().map(h=>{
     const t=totals(h.exercises);
     return `<article class="item"><div class="row between"><div><strong>${esc(h.name)}</strong><p class="muted">${esc(when(h.date))} · ${t.count}/${t.slots} sets · ${fmt(t.volume)} kg${h.duration === null ? "" : " · "+clock(Math.floor(h.duration/1000))}</p></div>${button("delete-history","Delete",idAttr(h.id)+' class="danger"')}</div>
     <details><summary>View completed sets</summary>${h.notes ? `<p>${esc(h.notes)}</p>` : ""}${h.exercises.map(e=>`<p><strong>${esc(e.name)}</strong> · ${e.sets.filter(s=>s.done).map(s=>loadLabel(s)+(sideOf(s)==="both" ? "" : " · "+sideNames[sideOf(s)])+" ("+setTypes[s.type]+(s.rir === null ? "" : ", RIR "+s.rir)+(s.rpe === null ? "" : ", RPE "+s.rpe)+")").join(", ") || "No sets logged"}${e.notes ? " · "+esc(e.notes) : ""}${e.settings ? " · Machine: "+esc(e.settings) : ""}${e.difficulty === null ? "" : " · Difficulty "+e.difficulty+"/5"}</p>`).join("")}</details></article>`;
@@ -235,12 +237,12 @@ function stats() {
   const best = key ? sets.reduce((best,set) => set.weight > 0 && better(set,best) ? set : best,null) : null;
   const first = points[0], last = points[points.length-1];
   const change = first?.value > 0 && points.length > 1 ? (last.value - first.value) / first.value * 100 : null;
-  return heading("Stats") + `<div class="panel fields">
+  return heading("Stats") + `<div class="section-shortcuts">${link("analytics","Workout history")}${link("muscles","Open weekly muscle map")}</div>
+    <div class="panel fields">
     ${select("Date range","stat-range",statSelection.range,statRanges)}
     ${select("Exercise","stat-exercise",key,[["","All workouts"],...[...exercises].sort((a,b) => a[1].localeCompare(b[1]))])}
     ${select("Chart","stat-measure",measure,measures.map(([id,m]) => [id,m.name]))}
     ${key ? select("Side","stat-side",statSelection.side,[["all","All sets"],["both","Both sides"],["left","Left"],["right","Right"]]) : ""}</div>
-    <p>${link("muscles","Open weekly muscle map")}</p>
     <div class="metrics">${metric(rows.length,"Workouts")}${metric(fmt(statMeasures.volume.value(sets))+" kg","Strength volume")}
     ${metric(sets.length,"Strength sets")}${metric(statMeasures.reps.value(sets),"Strength reps")}
     ${key ? metric(best ? loadLabel(best) : "—","Best set in range") : metric(fmt(rows.reduce((n,r) => n + (r.duration ?? 0)/60000,0))+" min","Logged workout time")}
@@ -342,8 +344,12 @@ function render(focus = false) {
     if (a.hash === "#"+({deleted:"workouts",gyms:"workouts",muscles:"stats",apple:"recovery"}[activeRoute] ?? activeRoute)) a.setAttribute("aria-current","page");
     else a.removeAttribute("aria-current");
   });
+  $("more-sections").classList.toggle("has-current",Boolean($("more-sections").querySelector("a[aria-current]")));
   $("content").innerHTML = views[activeRoute]();
-  if (focus) $("content").focus();
+  if (focus) {
+    window.scrollTo(0,0);
+    $("content").focus({preventScroll:true});
+  }
   tickClock();
 }
 const timerControls = Object.fromEntries(["start","pause","minus","plus","stop"].map(action =>
@@ -960,7 +966,25 @@ $("content").addEventListener("keydown",event=>{
   }
 });
 $("apple-file").addEventListener("change",event=>importAppleFile(event.target));
+const moreSections = $("more-sections");
+$("nav").addEventListener("click",event=>{
+  const destination = event.target.closest("a");
+  if (!destination) return;
+  const wasOpen = moreSections.open;
+  moreSections.open = false;
+  if (wasOpen && destination.hash === location.hash) $("content").focus({preventScroll:true});
+});
+document.addEventListener("click",event=>{
+  if (moreSections.open && !moreSections.contains(event.target)) moreSections.open = false;
+});
+document.addEventListener("keydown",event=>{
+  if (event.key === "Escape" && moreSections.open) {
+    moreSections.open = false;
+    moreSections.querySelector("summary").focus();
+  }
+});
 window.addEventListener("hashchange",()=>{
+  moreSections.open = false;
   if (location.hash !== "#content") render(true);
 });
 document.addEventListener("visibilitychange",tickClock);
