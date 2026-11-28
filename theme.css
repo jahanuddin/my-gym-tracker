@@ -2,7 +2,7 @@
 :root[data-theme=light]{color-scheme:light;--bg:#f1f5ed;--panel:#fff;--field:#f2f6ef;--line:#a2b3a4;--ink:#18251b;--muted:#435748;--accent:#32641d;--on-accent:#fff;--danger:#9b3024}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,sans-serif;overflow-wrap:anywhere}
-.shell{max-width:1060px;margin:auto;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 120px max(16px,env(safe-area-inset-left))}
+.shell{max-width:1060px;margin:auto;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(136px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 .mast,.row,#timer{display:flex;align-items:center;gap:12px}
 .mast{padding-bottom:16px}.mast strong{flex:1}.mark{background:var(--accent);color:var(--on-accent);border-radius:10px;padding:3px 10px;font-weight:800;font-size:22px}
 nav{display:flex;gap:6px;overflow-x:auto;padding:4px;margin:0 -4px 12px}
@@ -28,7 +28,7 @@ textarea{min-height:68px;resize:vertical}details{margin:8px 0}summary{cursor:poi
 .set .row{margin:5px 0}.set details .fields{grid-template-columns:repeat(4,minmax(0,1fr))}
 .item{border-top:1px solid var(--line);padding:9px 0}.item:last-child{padding-bottom:0}
 #timer{position:fixed;z-index:1;inset:auto 0 0;justify-content:center;gap:6px;background:var(--bg);border-top:1px solid var(--line);padding:8px max(12px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
-#timer>div{flex:1 1 0;min-width:0;max-width:170px;line-height:1.2}
+#timer>div:first-child{flex:1 1 0;min-width:0;max-width:170px;line-height:1.2}
 #timer button{flex:none}
 #timer-label,#rest-status{font-size:.72rem;display:block}
 @media(max-width:490px){.metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.metrics .panel{padding:9px}.metrics strong{font-size:1.12rem}.metrics small{font-size:.72rem}.set details .fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -50,3 +50,19 @@ progress{display:block;width:100%;margin:12px 0;accent-color:var(--accent)}
 .library-list details[open] .library-chevron{transform:rotate(90deg)}
 .library-add button{margin-top:8px}
 #library-count{margin:8px 0 0}
+.timer-actions{display:flex;justify-content:flex-end;gap:5px;flex-wrap:wrap}
+.timer-actions button{padding:6px 8px}
+.timer-actions [hidden]{display:none}
+.rest-config .row{margin-top:8px}
+.rest-config input{max-width:240px}
+.rest-config .muted{font-size:.875rem}
+.chart-frame{width:100%;height:auto;display:block;color:var(--accent)}
+.chart-frame .axis{stroke:var(--line);stroke-width:1}
+.chart-frame polyline{fill:none;stroke:currentColor;stroke-width:3}
+.chart-frame circle{fill:currentColor}
+.chart-frame text{fill:var(--muted);font:13px system-ui,sans-serif}
+.chart-labels{display:flex;justify-content:space-between;gap:12px;color:var(--muted);font-size:.875rem}
+.stat-table{width:100%;border-collapse:collapse}
+.stat-table td,.stat-table th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+.target{border-left:3px solid var(--accent);margin:12px 0;padding:0 10px}
+@media(max-width:480px){.timer-actions button{font-size:.8rem}.timer-actions{max-width:235px}#timer>div:first-child{min-width:62px}}
