@@ -3,18 +3,24 @@
 const strengthSet = set => set.done && set.type !== "warmup" && set.minutes === null;
 function exerciseSessions(history, key) {
   return history.flatMap(session => {
-    const sets = session.exercises.filter(item => item.key === key).flatMap(item => item.sets);
+    const sets = session.exercises.filter(item => exerciseKey(item) === key).flatMap(item => item.sets);
     return sets.some(set => set.done) ? [{ ...session, sets }] : [];
   }).sort((a,b) => Date.parse(b.date) - Date.parse(a.date));
 }
+function comparableSet(set, index, current, previous) {
+  const matches = row => row.type===set.type && sideOf(row)===sideOf(set);
+  const position = current.slice(0,index).filter(matches).length;
+  return previous?.filter(matches)[position];
+}
 function nextTarget(exercise, history) {
-  const previous = exerciseSessions(history, exercise.key).slice(0,2);
+  const previous = exerciseSessions(history, exerciseKey(exercise)).slice(0,2);
   if (previous.length < 2) return null;
+  if (exercise.repRange) return rangeTarget(exercise,previous);
   const index = exercise.sets.findIndex(set => set.type === "working" && set.minutes === null && set.weight > 0 && !set.done);
   if (index < 0) return null;
   const target = exercise.sets[index];
-  const sameLoad = previous.map(session => session.sets[index]).filter(set =>
-    set && strengthSet(set) && set.type === "working" && set.weight === target.weight);
+  const sameLoad = previous.map(session => comparableSet(target,index,exercise.sets,session.sets)).filter(set =>
+    set && strengthSet(set) && set.type === "working" && set.weight === target.weight && sideOf(set) === sideOf(target));
   if (sameLoad.length < 2) return null;
   const manageable = sameLoad.every(s => s.reps >= target.reps &&
     (s.rir !== null || s.rpe !== null) && (s.rir === null || s.rir >= 2) && (s.rpe === null || s.rpe <= 8));
@@ -29,6 +35,42 @@ function nextTarget(exercise, history) {
     label: "Both recent sets met the target with effort to spare. Try one extra rep."
   } : null;
 }
+function parseRepRange(value) {
+  if (typeof value !== "string") return null;
+  const match = /^(\d{1,3})\s*[-–]\s*(\d{1,3})$/.exec(value.trim());
+  if (!match) return null;
+  const min = Number(match[1]), max = Number(match[2]);
+  return whole(min,1,200) && whole(max,min,200) ? [min,max] : null;
+}
+function rangeTarget(exercise, previous) {
+  const range = parseRepRange(exercise.repRange);
+  if (!range || exercise.sets.some(s=>s.done && s.type==="working")) return null;
+  const [min,max] = range;
+  const work = exercise.sets.map((set,index)=>({set,index})).filter(({set})=>set.type==="working" && set.minutes===null && set.weight>0);
+  if (!work.length) return null;
+  // Match working sets in order so adding warm-ups does not affect progression.
+  const past = previous.map(row=>row.sets.filter(set=>set.type==="working" && set.minutes===null && set.weight>0));
+  const allMatched = work.every(({set},i)=>past.every(sets=>{
+    const before = sets[i];
+    return before?.done && before.weight===set.weight && sideOf(before)===sideOf(set);
+  }));
+  if (!allMatched) return null;
+  const comfortable = set => (set.rir !== null || set.rpe !== null) &&
+    (set.rir === null || set.rir >= 2) && (set.rpe === null || set.rpe <= 8);
+  const ready = past.every(sets=>work.every((_,i)=>sets[i].reps>=max && comfortable(sets[i])));
+  const struggled = work.some((_,i)=>past.every(sets=>sets[i].reps<min));
+  const increment = exercise.increment;
+  if (ready && increment && work.every(({set})=>increment<=Math.min(set.weight*0.05,2.5) && set.weight+increment<=1000)) {
+    return {label:"Both sessions reached the top of the range with effort to spare. Try one machine increment and restart at the low end.",
+      action:"Apply increase",updates:work.map(({set,index})=>({index,weight:Math.round((set.weight+increment)*100)/100,reps:min}))};
+  }
+  if (struggled && increment && work.every(({set})=>increment<=set.weight*0.1 && set.weight>increment)) {
+    return {label:"A matched set fell below the range in both sessions. Try one lighter machine increment.",action:"Apply lighter load",
+      updates:work.map(({set,index})=>({index,weight:Math.round((set.weight-increment)*100)/100,reps:min}))};
+  }
+  return {label:ready ? "You reached the top of the range. Keep this load until you can confirm a suitably small machine increment." :
+    "Keep the load and work toward the top of your rep range. Log RIR or RPE for more specific guidance."};
+}
 const statRanges = [["7","7 days"],["30","30 days"],["90","90 days"],["365","1 year"],["all","All time"]];
 const statMeasures = {
   volume: { name:"Training volume", unit:"kg", value: sets => sets.reduce((sum,s) => sum + s.weight*s.reps,0) },
@@ -38,11 +80,14 @@ const statMeasures = {
   duration: { name:"Workout duration", unit:"min", totalOnly:true },
   workouts: { name:"Workout frequency", unit:"sessions", totalOnly:true }
 };
-function statSeries(history, days, key) {
+function statSeries(history, days, key, side) {
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - Number(days) + 1);
   const rows = days === "all" ? history : history.filter(h => localDay(new Date(h.date)) >= localDay(cutoff));
-  return key ? exerciseSessions(rows,key) : rows;
+  if (!key) return rows;
+  const sessions=exerciseSessions(rows,key);
+  if (side === "all") return sessions;
+  return sessions.map(row=>({...row,sets:row.sets.filter(set=>sideOf(set)===side)})).filter(row=>row.sets.some(set=>set.done));
 }
 function statValues(rows, measure, key) {
   const definition = statMeasures[measure];

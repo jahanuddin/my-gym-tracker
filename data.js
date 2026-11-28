@@ -61,7 +61,7 @@ const defaultTimerPreferences = () => ({ duration: null, sound: false });
 function freshState() {
   return withPresets({
     version: 2, theme: "dark", routines: [legRoutine()], history: [], plans: [],
-    deleted: emptyDeleted(), active: null, timer: emptyTimer(), timerPreferences: defaultTimerPreferences()
+    deleted: emptyDeleted(), active: null, timer: emptyTimer(), timerPreferences: defaultTimerPreferences(), coach: emptyCoach()
   });
 }
 const between = (v, min, max) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
@@ -99,13 +99,14 @@ function migrate(old) {
 const validSet = s => s && Object.prototype.hasOwnProperty.call(setTypes, s.type) && between(s.weight, 0, 1000) &&
   whole(s.reps, 1, 200) && nullable(s.rest, v => whole(v, 0, 3600)) &&
   nullable(s.minutes, v => between(v, 0.1, 1440)) && nullable(s.rir, v => whole(v, 0, 10)) && nullable(s.rpe, v => between(v, 1, 10)) &&
-  typeof s.done === "boolean";
+  typeof s.done === "boolean" && optional(s.side, value=>["both","left","right"].includes(value));
 const validExercise = e => e && id(e.key) && text(e.name) && e.name.trim() && text(e.muscle) &&
   text(e.equipment) && whole(e.rest, 0, 3600) && text(e.settings) && text(e.notes, 2000) &&
+  optional(e.gym,validGymRef) && optional(e.swappedFrom,id) && optional(e.repRange,v=>v==="" || Boolean(parseRepRange(v))) &&
   text(e.superset, 40) && (e.increment === undefined || nullable(e.increment, v => between(v, 0.01, 100))) && nullable(e.difficulty, v => whole(v, 1, 5)) && list(e.sets, validSet, 100) && e.sets.length;
-const validRoutine = r => r && id(r.id) && text(r.name) && r.name.trim() && text(r.kind) &&
+const validRoutine = r => r && optional(r.gym,validGymRef) && id(r.id) && text(r.name) && r.name.trim() && text(r.kind) &&
   list(r.exercises, validExercise, 100) && r.exercises.length;
-const validSession = h => h && id(h.id) && date(h.date) && text(h.name) && text(h.notes, 2000) &&
+const validSession = h => h && optional(h.programId,id) && optional(h.gym,validGymRef) && id(h.id) && date(h.date) && text(h.name) && text(h.notes, 2000) &&
   nullable(h.duration, v => between(v, 0, Number.MAX_SAFE_INTEGER)) && list(h.exercises, validExercise, 100);
 const validPlan = p => p && id(p.id) && id(p.routineId) && day(p.day);
 const validDeleted = d => d && list(d.routines, entry => entry && validRoutine(entry.routine) &&
@@ -118,8 +119,9 @@ function readState(raw) {
       !list(raw.routines, validRoutine, 500) ||
       new Set(raw.routines.map(r => r.id)).size !== raw.routines.length ||
       !list(raw.history, validSession, Infinity) || !list(raw.plans, validPlan, 5000) ||
-      (raw.deleted !== undefined && !validDeleted(raw.deleted)) ||
+      (raw.deleted !== undefined && !validDeleted(raw.deleted)) || !optional(raw.coach,validCoach) ||
       !nullable(raw.active, a => validRoutine(a) && text(a.notes, 2000) &&
+        optional(a.programId,id) && optional(a.programStep,n=>whole(n,0,Number.MAX_SAFE_INTEGER)) &&
         between(a.elapsed, 0, Number.MAX_SAFE_INTEGER) && nullable(a.runningSince, v => between(v, 0, Date.now()))) ||
       !between(raw.timer?.deadline, 0, 8640000000000000) || !text(raw.timer.name) ||
       (raw.timer.remaining !== undefined && !nullable(raw.timer.remaining, v => between(v, 1, 3600000))) ||
@@ -129,7 +131,7 @@ function readState(raw) {
   }
   return withPresets({
     ...raw, deleted: raw.deleted ?? emptyDeleted(), timer: { ...emptyTimer(), ...raw.timer },
-    timerPreferences: raw.timerPreferences ?? defaultTimerPreferences()
+    timerPreferences: raw.timerPreferences ?? defaultTimerPreferences(), coach:raw.coach ?? emptyCoach()
   });
 }
 
@@ -150,15 +152,17 @@ const better = (a, b) => !b || a.weight > b.weight || (a.weight === b.weight && 
 function records(history) {
   const entries = new Map();
   for (const session of history) for (const e of session.exercises) for (const s of e.sets) {
-    if (s.done && s.type !== "warmup" && s.minutes === null && s.weight > 0 && better(s, entries.get(e.key)?.set)) {
-      entries.set(e.key, { name: e.name, set: s });
+    const key = sideOf(s) === "both" ? exerciseKey(e) : JSON.stringify([exerciseKey(e),sideOf(s)]);
+    if (s.done && s.type !== "warmup" && s.minutes === null && s.weight > 0 && better(s, entries.get(key)?.set)) {
+      const name = exerciseName(e) + (sideOf(s) === "both" ? "" : " · " + sideNames[sideOf(s)]);
+      entries.set(key, { name, set: s });
     }
   }
   return entries;
 }
 function latestExercise(history, key) {
   for (const session of [...history].sort((a, b) => Date.parse(b.date) - Date.parse(a.date))) {
-    const e = session.exercises.find(e => e.key === key && e.sets.some(s => s.done));
+    const e = session.exercises.find(e => exerciseKey(e) === key && e.sets.some(s => s.done));
     if (e) return { exercise: e, date: session.date };
   }
   return null;

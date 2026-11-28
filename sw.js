@@ -2,9 +2,9 @@
 
 // Bump this revision whenever a precached file changes.
 const cachePrefix = "gym-tracker:" + self.registration.scope + ":";
-const cacheName = cachePrefix + "training-tools-1";
+const cacheName = cachePrefix + "program-gym-tools-1";
 const shell = [
-  "./", "index.html", "theme.css", "exercises.js", "data.js", "training.js", "tracker.js",
+  "./", "index.html", "theme.css", "exercises.js", "coach.js", "data.js", "training.js", "tracker.js",
   "push-machines.webp", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"
 ];
 const shellURLs = new Set(shell.map(file => new URL(file,self.registration.scope).href));

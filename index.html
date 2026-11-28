@@ -12,6 +12,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="theme.css">
   <script defer src="exercises.js"></script>
+  <script defer src="coach.js"></script>
   <script defer src="data.js"></script>
   <script defer src="training.js"></script>
   <script defer src="tracker.js"></script>
@@ -21,7 +22,7 @@
   <div class="shell">
     <header class="mast"><div class="mark" aria-hidden="true">↗</div><strong>My Gym Tracker</strong><span id="storage" class="muted">On this device</span></header>
     <nav id="nav" aria-label="Tracker sections">
-      <a href="#dashboard">Dashboard</a><a href="#workouts">Workouts</a><a href="#stats">Stats</a>
+      <a href="#dashboard">Dashboard</a><a href="#workouts">Workouts</a><a href="#stats">Stats</a><a href="#program">Program</a>
       <a href="#library">Exercise library</a><a href="#calendar">Calendar</a>
       <a href="#analytics">Analytics</a><a href="#recovery">Recovery</a>
       <a href="#ai">AI analysis</a><a href="#settings">Settings</a>
@@ -44,6 +45,7 @@
       <button data-action="timer-stop" hidden>Skip rest</button>
     </div>
   </aside>
+  <input type="file" id="apple-file" accept=".xml,.json,application/xml,application/json" hidden>
   <input type="file" id="backup-file" accept=".json,application/json" hidden>
 </body>
 </html>

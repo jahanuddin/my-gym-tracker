@@ -66,3 +66,18 @@ progress{display:block;width:100%;margin:12px 0;accent-color:var(--accent)}
 .stat-table td,.stat-table th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
 .target{border-left:3px solid var(--accent);margin:12px 0;padding:0 10px}
 @media(max-width:480px){.timer-actions button{font-size:.8rem}.timer-actions{max-width:235px}#timer>div:first-child{min-width:62px}}
+fieldset{min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px}
+#program-slots{display:grid;gap:8px;margin:10px 0}
+.weekdays label,.machine-config label:first-of-type{min-height:44px;display:flex;align-items:center;gap:4px}
+.weekdays input,.machine-config input[type=checkbox]{width:22px;min-height:32px;accent-color:var(--accent)}
+.machine-config label{margin:6px 0}
+.plate-form button{margin:6px 0}
+.muscle-maps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:450px;margin:auto}
+.muscle-maps figure{margin:0;text-align:center}
+.muscle-figure{display:block;width:100%;height:auto;max-height:290px}
+.muscle-body{fill:var(--field);stroke:var(--line);stroke-width:1.2}
+.muscle-region{stroke:var(--line);stroke-width:.7;fill:var(--panel);cursor:pointer}
+.muscle-region.secondary{fill:#638b4e;fill:color-mix(in srgb,var(--accent) 42%,var(--panel))}
+.muscle-region.direct{fill:var(--accent)}
+.muscle-region[aria-pressed=true],.muscle-region:focus-visible{stroke:var(--ink);stroke-width:1.6;outline:none}
+.import-example{white-space:pre-wrap;background:var(--field);padding:10px;border-radius:8px}
