@@ -1,0 +1,126 @@
+"use strict";
+
+const LEGACY_KEY = "my-gym-tracker-v1";
+const KEY = "my-gym-tracker-v2";
+const copy = value => JSON.parse(JSON.stringify(value));
+const uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
+const setTypes = { working: "Working", warmup: "Warm-up", superset: "Superset", drop: "Drop set" };
+const groups = ["Quadriceps", "Glutes", "Hamstrings", "Adductors", "Calves", "Chest", "Back", "Shoulders", "Arms", "Core", "Cardio"];
+const legacyGroups = ["Quadriceps, Glutes", "Quadriceps", "Hamstrings", "Adductors", "Glutes", "Calves"];
+const setRow = (weight = 0, reps = 10) => ({ type: "working", weight, reps, rest: null, minutes: null, rir: null, rpe: null, done: false });
+const blankExercise = () => ({
+  key: uid(), name: "", muscle: "", equipment: "", rest: 90, settings: "", notes: "",
+  difficulty: null, superset: "", sets: [setRow()]
+});
+function legExercises(sets) {
+  return PLAN.map((exercise, index) => ({
+    ...blankExercise(), key: exercise.id, name: exercise.name, muscle: legacyGroups[index],
+    equipment: "Technogym", rest: exercise.rest,
+    sets: exercise.sets.map(([weight, reps], row) => ({
+      ...setRow(weight, reps), ...(sets ? {
+        weight: sets[index][row].weight, reps: sets[index][row].reps, done: sets[index][row].done
+      } : {})
+    }))
+  }));
+}
+
+function freshState() {
+  return {
+    version: 2, theme: "dark", routines: [{ id: "leg-day", name: "Leg day", kind: "Lower body", exercises: legExercises() }],
+    history: [], plans: [], active: null, timer: { deadline: 0, name: "" }
+  };
+}
+const between = (v, min, max) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
+const whole = (v, min, max) => Number.isInteger(v) && between(v, min, max);
+const text = (v, max = 200) => typeof v === "string" && v.length <= max;
+const id = v => text(v) && v.length > 0;
+const date = v => text(v, 64) && Number.isFinite(Date.parse(v));
+const day = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+  date(v) && new Date(v).toISOString().slice(0, 10) === v;
+const list = (v, test, max = 10000) => Array.isArray(v) && v.length <= max && v.every(test);
+const nullable = (v, test) => v === null || test(v);
+const validLegacySet = s => s && between(s.weight, 0, 1000) && whole(s.reps, 1, 200) && typeof s.done === "boolean";
+const validLegacySets = sets => Array.isArray(sets) && sets.length === PLAN.length &&
+  PLAN.every((e, i) => list(sets[i], validLegacySet) && sets[i].length === e.sets.length);
+
+function migrate(old) {
+  if (!validLegacySets(old?.sets) ||
+      !list(old.history, h => h && id(h.id) && date(h.date) && validLegacySets(h.sets), Infinity)) {
+    throw new Error("Invalid version 1 backup");
+  }
+  const result = freshState();
+  const exercises = legExercises(old.sets);
+  result.routines[0].exercises = exercises.map(e => ({ ...e, sets: e.sets.map(s => ({ ...s, done: false })) }));
+  if (exercises.some(e => e.sets.some(s => s.done))) {
+    result.active = { ...copy(result.routines[0]), exercises, notes: "", elapsed: 0, runningSince: null };
+  }
+  result.history = old.history.map(h => ({
+    id: h.id, date: h.date, name: "Leg day", duration: null, notes: "", exercises: legExercises(h.sets)
+  }));
+  if (between(old.deadline, 0, 8640000000000000)) {
+    result.timer = { deadline: old.deadline, name: text(old.timerName) ? old.timerName : "" };
+  }
+  return result;
+}
+const validSet = s => s && Object.prototype.hasOwnProperty.call(setTypes, s.type) && between(s.weight, 0, 1000) &&
+  whole(s.reps, 1, 200) && nullable(s.rest, v => whole(v, 0, 3600)) &&
+  nullable(s.minutes, v => between(v, 0.1, 1440)) && nullable(s.rir, v => whole(v, 0, 10)) && nullable(s.rpe, v => between(v, 1, 10)) &&
+  typeof s.done === "boolean";
+const validExercise = e => e && id(e.key) && text(e.name) && e.name.trim() && text(e.muscle) &&
+  text(e.equipment) && whole(e.rest, 0, 3600) && text(e.settings) && text(e.notes, 2000) &&
+  text(e.superset, 40) && nullable(e.difficulty, v => whole(v, 1, 5)) && list(e.sets, validSet, 100) && e.sets.length;
+const validRoutine = r => r && id(r.id) && text(r.name) && r.name.trim() && text(r.kind) &&
+  list(r.exercises, validExercise, 100) && r.exercises.length;
+function readState(raw) {
+  if (raw?.version === undefined || raw.version === 1) return migrate(raw);
+  if (raw.version !== 2 || !["dark", "light"].includes(raw.theme) ||
+      !list(raw.routines, validRoutine, 500) ||
+      new Set(raw.routines.map(r => r.id)).size !== raw.routines.length ||
+      !list(raw.history, h => h && id(h.id) && date(h.date) && text(h.name) && text(h.notes, 2000) &&
+        nullable(h.duration, v => between(v, 0, Number.MAX_SAFE_INTEGER)) && list(h.exercises, validExercise, 100), Infinity) ||
+      !list(raw.plans, p => p && id(p.id) && id(p.routineId) && day(p.day), 5000) ||
+      !nullable(raw.active, a => validRoutine(a) && text(a.notes, 2000) &&
+        between(a.elapsed, 0, Number.MAX_SAFE_INTEGER) && nullable(a.runningSince, v => between(v, 0, Date.now()))) ||
+      !between(raw.timer?.deadline, 0, 8640000000000000) || !text(raw.timer.name)) {
+    throw new Error("Invalid version 2 backup");
+  }
+  return raw;
+}
+
+function totals(exercises) {
+  let count = 0, volume = 0, slots = 0;
+  for (const e of exercises) {
+    slots += e.sets.length;
+    for (const set of e.sets) {
+      if (set.done) {
+        count++;
+        if (set.minutes === null) volume += set.weight * set.reps;
+      }
+    }
+  }
+  return { count, volume, slots };
+}
+const better = (a, b) => !b || a.weight > b.weight || (a.weight === b.weight && a.reps > b.reps);
+function records(history) {
+  const entries = new Map();
+  for (const session of history) for (const e of session.exercises) for (const s of e.sets) {
+    if (s.done && s.type !== "warmup" && s.minutes === null && s.weight > 0 && better(s, entries.get(e.key)?.set)) {
+      entries.set(e.key, { name: e.name, set: s });
+    }
+  }
+  return entries;
+}
+function latestExercise(history, key) {
+  for (const session of [...history].sort((a, b) => Date.parse(b.date) - Date.parse(a.date))) {
+    const e = session.exercises.find(e => e.key === key && e.sets.some(s => s.done));
+    if (e) return { exercise: e, date: session.date };
+  }
+  return null;
+}
+function localDay(date = new Date()) {
+  const adjusted = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return adjusted.toISOString().slice(0, 10);
+}
+function elapsed(active, now = Date.now()) {
+  return active.elapsed + (active.runningSince === null ? 0 : Math.max(0, now - active.runningSince));
+}
