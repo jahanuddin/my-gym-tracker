@@ -40,3 +40,13 @@ progress{display:block;width:100%;margin:12px 0;accent-color:var(--accent)}
 .machine-4{background-position:0 100%}
 .machine-5{background-position:50% 100%}
 .machine-6{background-position:100% 100%}
+.library-list{align-items:start}
+.library-list .panel{margin:0}
+.library-summary{display:flex;align-items:center;gap:10px;min-height:44px;padding:0;list-style:none}
+.library-summary::-webkit-details-marker{display:none}
+.library-summary .exercise-photo{flex:none}
+.library-chevron{margin-left:auto;color:var(--accent)}
+.library-list details[open] .library-summary{margin-bottom:12px}
+.library-list details[open] .library-chevron{transform:rotate(90deg)}
+.library-add button{margin-top:8px}
+#library-count{margin:8px 0 0}
