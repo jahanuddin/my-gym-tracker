@@ -97,3 +97,7 @@ fieldset{min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px
 .muscle-region.direct{fill:var(--accent)}
 .muscle-region[aria-pressed=true],.muscle-region:focus-visible{stroke:var(--ink);stroke-width:1.6;outline:none}
 .import-example{white-space:pre-wrap;background:var(--field);padding:10px;border-radius:8px}
+.backup-option{display:flex;align-items:center;gap:9px;min-height:44px;margin:6px 0 10px}
+.backup-option input{flex:none;width:22px;min-height:32px;accent-color:var(--accent)}
+.recovery-privacy{margin:10px 0 0;font-size:.875rem}
+.recovery-comparison tbody th{font-weight:600}

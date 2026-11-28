@@ -5,7 +5,7 @@ const sideOf = set => set.side || "both";
 const sideNames = {both:"Both sides", left:"Left", right:"Right"};
 const exerciseKey = exercise => exercise.gym ? JSON.stringify([exercise.gym.id,exercise.key]) : exercise.key;
 const exerciseName = exercise => exercise.gym ? exercise.name + " · " + exercise.gym.name : exercise.name;
-const emptyCoach = () => ({program:null, gyms:[], gymId:null, imports:[]});
+const emptyCoach = () => ({program:null, gyms:[], gymId:null, imports:[], recovery:[]});
 const optional = (value, test) => value === undefined || test(value);
 const validGymRef = gym => gym && id(gym.id) && text(gym.name,100);
 const validGym = gym => validGymRef(gym) && gym.name.trim() && between(gym.bar,0,100) &&
@@ -23,7 +23,8 @@ const validImportedWorkout = item => item && id(item.activity) && date(item.star
 const validCoach = coach => coach && nullable(coach.program,validProgram) && list(coach.gyms,validGym,50) &&
   new Set(coach.gyms.map(gym=>gym.id)).size === coach.gyms.length &&
   nullable(coach.gymId, key=>coach.gyms.some(gym=>gym.id===key)) &&
-  list(coach.imports,validImportedWorkout,10000);
+  optional(coach.imports, entries=>list(entries,validImportedWorkout,10000)) &&
+  optional(coach.recovery, validRecoveryEntries);
 
 const gymNamed = key => state.coach.gyms.find(gym => gym.id === key);
 const selectedGym = () => gymNamed(state.coach.gymId);
