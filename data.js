@@ -5,12 +5,12 @@ const KEY = "my-gym-tracker-v2";
 const copy = value => JSON.parse(JSON.stringify(value));
 const uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
 const setTypes = { working: "Working", warmup: "Warm-up", superset: "Superset", drop: "Drop set" };
-const groups = ["Quadriceps", "Glutes", "Hamstrings", "Adductors", "Calves", "Chest", "Back", "Shoulders", "Triceps", "Arms", "Core", "Cardio"];
+const groups = ["Quadriceps", "Glutes", "Hamstrings", "Adductors", "Calves", "Chest", "Back", "Shoulders", "Triceps", "Biceps", "Arms", "Core", "Cardio"];
 const legacyGroups = ["Quadriceps, Glutes", "Quadriceps", "Hamstrings", "Adductors", "Glutes", "Calves"];
 const setRow = (weight = 0, reps = 10) => ({ type: "working", weight, reps, rest: null, minutes: null, rir: null, rpe: null, done: false });
 const blankExercise = () => ({
   key: uid(), name: "", muscle: "", equipment: "", rest: 90, settings: "", notes: "",
-  difficulty: null, superset: "", sets: [setRow()]
+  difficulty: null, increment: null, superset: "", sets: [setRow()]
 });
 function legExercises(sets) {
   return PLAN.map((exercise, index) => ({
@@ -28,7 +28,7 @@ const LEG_ROUTINE_ID = "leg-day";
 const legRoutine = () => ({ id: LEG_ROUTINE_ID, name: "Leg day", kind: "Lower body", exercises: legExercises() });
 const emptyDeleted = () => ({ routines: [], history: [] });
 
-function pushExercise(machine) {
+function machineExercise(machine) {
   return {
     ...blankExercise(), key: machine.id, name: machine.name, muscle: machine.muscles,
     equipment: "Technogym · " + machine.equipment, rest: machine.rest,
@@ -37,21 +37,31 @@ function pushExercise(machine) {
 }
 
 const PUSH_ROUTINE_ID = "chest-shoulders-triceps";
-function withPushRoutine(saved) {
-  if (saved.pushRoutineAdded) return saved;
-  const hasRoutine = saved.routines.some(routine => routine.id === PUSH_ROUTINE_ID);
-  if (!hasRoutine && saved.routines.length >= 500) return saved;
-  const routines = hasRoutine ? saved.routines : [...saved.routines, {
-    id: PUSH_ROUTINE_ID, name: "Chest, Shoulders & Triceps", kind: "Upper body",
-    exercises: PUSH_MACHINES.map(pushExercise)
-  }];
-  return { ...saved, routines, pushRoutineAdded: true };
+const PULL_ROUTINE_ID = "back-biceps";
+const presets = [
+  { flag: "pushRoutineAdded", id: PUSH_ROUTINE_ID, name: "Chest, Shoulders & Triceps", machines: PUSH_MACHINES },
+  { flag: "pullRoutineAdded", id: PULL_ROUTINE_ID, name: "Back & Biceps", machines: PULL_MACHINES }
+];
+function withPresets(saved) {
+  const result = { ...saved, routines: [...saved.routines] };
+  for (const {flag, id, name, machines} of presets) {
+    if (result[flag]) continue;
+    const exists = result.routines.some(item => item.id === id) ||
+      result.deleted.routines.some(item => item.routine.id === id);
+    if (!exists) {
+      if (result.routines.length >= 500) continue;
+      result.routines.push({ id, name, kind: "Upper body", exercises: machines.map(machineExercise) });
+    }
+    result[flag] = true;
+  }
+  return result;
 }
-
+const emptyTimer = () => ({ deadline: 0, remaining: null, name: "" });
+const defaultTimerPreferences = () => ({ duration: null, sound: false });
 function freshState() {
-  return withPushRoutine({
+  return withPresets({
     version: 2, theme: "dark", routines: [legRoutine()], history: [], plans: [],
-    deleted: emptyDeleted(), active: null, timer: { deadline: 0, name: "" }
+    deleted: emptyDeleted(), active: null, timer: emptyTimer(), timerPreferences: defaultTimerPreferences()
   });
 }
 const between = (v, min, max) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
@@ -82,7 +92,7 @@ function migrate(old) {
     id: h.id, date: h.date, name: "Leg day", duration: null, notes: "", exercises: legExercises(h.sets)
   }));
   if (between(old.deadline, 0, 8640000000000000)) {
-    result.timer = { deadline: old.deadline, name: text(old.timerName) ? old.timerName : "" };
+    result.timer = { ...emptyTimer(), deadline: old.deadline, name: text(old.timerName) ? old.timerName : "" };
   }
   return result;
 }
@@ -92,7 +102,7 @@ const validSet = s => s && Object.prototype.hasOwnProperty.call(setTypes, s.type
   typeof s.done === "boolean";
 const validExercise = e => e && id(e.key) && text(e.name) && e.name.trim() && text(e.muscle) &&
   text(e.equipment) && whole(e.rest, 0, 3600) && text(e.settings) && text(e.notes, 2000) &&
-  text(e.superset, 40) && nullable(e.difficulty, v => whole(v, 1, 5)) && list(e.sets, validSet, 100) && e.sets.length;
+  text(e.superset, 40) && (e.increment === undefined || nullable(e.increment, v => between(v, 0.01, 100))) && nullable(e.difficulty, v => whole(v, 1, 5)) && list(e.sets, validSet, 100) && e.sets.length;
 const validRoutine = r => r && id(r.id) && text(r.name) && r.name.trim() && text(r.kind) &&
   list(r.exercises, validExercise, 100) && r.exercises.length;
 const validSession = h => h && id(h.id) && date(h.date) && text(h.name) && text(h.notes, 2000) &&
@@ -104,17 +114,23 @@ const validDeleted = d => d && list(d.routines, entry => entry && validRoutine(e
 function readState(raw) {
   if (raw?.version === undefined || raw.version === 1) return migrate(raw);
   if (raw.version !== 2 || !["dark", "light"].includes(raw.theme) ||
-      (raw.pushRoutineAdded !== undefined && typeof raw.pushRoutineAdded !== "boolean") ||
+      presets.some(({flag}) => raw[flag] !== undefined && typeof raw[flag] !== "boolean") ||
       !list(raw.routines, validRoutine, 500) ||
       new Set(raw.routines.map(r => r.id)).size !== raw.routines.length ||
       !list(raw.history, validSession, Infinity) || !list(raw.plans, validPlan, 5000) ||
       (raw.deleted !== undefined && !validDeleted(raw.deleted)) ||
       !nullable(raw.active, a => validRoutine(a) && text(a.notes, 2000) &&
         between(a.elapsed, 0, Number.MAX_SAFE_INTEGER) && nullable(a.runningSince, v => between(v, 0, Date.now()))) ||
-      !between(raw.timer?.deadline, 0, 8640000000000000) || !text(raw.timer.name)) {
+      !between(raw.timer?.deadline, 0, 8640000000000000) || !text(raw.timer.name) ||
+      (raw.timer.remaining !== undefined && !nullable(raw.timer.remaining, v => between(v, 1, 3600000))) ||
+      (raw.timerPreferences !== undefined && !(raw.timerPreferences &&
+        nullable(raw.timerPreferences.duration, v => whole(v, 15, 600)) && typeof raw.timerPreferences.sound === "boolean"))) {
     throw new Error("Invalid version 2 backup");
   }
-  return withPushRoutine({ ...raw, deleted: raw.deleted ?? emptyDeleted() });
+  return withPresets({
+    ...raw, deleted: raw.deleted ?? emptyDeleted(), timer: { ...emptyTimer(), ...raw.timer },
+    timerPreferences: raw.timerPreferences ?? defaultTimerPreferences()
+  });
 }
 
 function totals(exercises) {

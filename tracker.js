@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = n => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
 const when = value => new Date(value).toLocaleDateString(undefined, { year:"numeric", month:"short", day:"numeric" });
-const loadLabel = s => s.minutes === null ? fmt(s.weight) + " kg × " + s.reps : fmt(s.minutes) + " min";
+const loadLabel = s => s.minutes == null ? fmt(s.weight) + " kg × " + s.reps : fmt(s.minutes) + " min";
 const clock = seconds => [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, "0")).join(":");
 const routes = {dashboard:"Dashboard",workouts:"Workouts",library:"Exercise library",calendar:"Calendar",analytics:"Analytics",recovery:"Recovery",ai:"AI analysis",settings:"Settings"};
 const kinds = ["Lower body","Upper body","Full body","Cardio","Custom"];
@@ -58,6 +58,7 @@ const empty = message => `<p class="muted">${esc(message)}</p>`;
 const metric = (n,label) => `<div class="panel"><strong>${esc(n)}</strong><small>${esc(label)}</small></div>`;
 const idAttr = id => `data-id="${esc(id)}"`;
 const sortedHistory = () => [...state.history].sort((a,b) => Date.parse(b.date) - Date.parse(a.date));
+const statSelection = { range: "90", exercise: "", measure: "volume" };
 const findRoutine = id => state.routines.find(r => r.id === id);
 const preferred = () => findRoutine(LEG_ROUTINE_ID) || state.routines[0];
 const route = () => Object.keys(views).includes(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard";
@@ -67,6 +68,7 @@ function go(next) {
 }
 function planName(plan) { return esc(findRoutine(plan.routineId)?.name || "Routine removed"); }
 function dashboard() {
+  const last = sortedHistory()[0];
   const today = localDay();
   const monday = new Date();
   monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
@@ -81,7 +83,8 @@ function dashboard() {
   return heading("Dashboard") + `<section class="panel feature"><p class="muted">Today’s workout · ${esc(when(new Date()))}</p>
     <h2>${esc(state.active?.name || routine?.name || "No routine yet")}</h2>
     <p class="muted">${state.active ? "Unfinished workout saved on this device." : todayPlan ? "Planned for today" : routine ? "Ready to start" : "Create a routine in Workouts."}</p>
-    ${state.active ? button("continue","Continue unfinished workout",'class="primary"') : routine ? button("start","Quick-start workout",idAttr(routine.id)+' class="primary"') : link("workouts","Open workouts")}
+    <div class="row">${state.active ? button("continue","Continue unfinished workout",'class="primary"') : routine ? button("start","Quick-start workout",idAttr(routine.id)+' class="primary"') : link("workouts","Open workouts")}
+    ${!state.active && last ? button("repeat","Repeat last workout") : ""}</div>
     </section><div class="metrics">${metric(week.length,"Workouts this week")}${metric(fmt(state.history.reduce((v,h) => v + totals(h.exercises).volume,0))+" kg","All-time volume")}${metric(best.size,"Exercise records")}</div>
     <div class="grid"><section class="panel"><h2>Weekly training</h2><p>${days.size} of 7 days trained</p><p class="muted">${esc([...muscles].join(" · ") || "No muscle groups logged this week.")}</p></section>
     <section class="panel"><h2>Upcoming workouts</h2>${upcoming.slice(0,4).map(p => `<p>${planName(p)} <small>${esc(p.day)}</small></p>`).join("") || empty("Nothing planned yet.")}${link("calendar","Open calendar")}</section>
@@ -111,6 +114,7 @@ function exerciseCard(e,i,mode,length) {
   const building = mode === "edit";
   const reference = EXERCISE_CATALOG.find(p => p.id === e.key);
   const previous = building ? null : latestExercise(state.history,e.key);
+  const suggestion = building ? null : nextTarget(e,state.history);
   const editIdentity = building || (!reference && !e.sets.some(s => s.done));
   return `<article class="panel" data-exercise="${i}"><div class="row">
     ${exercisePicture(reference)}
@@ -118,10 +122,14 @@ function exerciseCard(e,i,mode,length) {
     ${!building ? button("exercise-rest","Rest") : ""}</div>
     ${reference ? `<p class="muted">${esc(reference.cue)}</p>${reference.warm ? `<p class="muted">Suggested warm-up · ${esc(reference.warm)}</p>` : ""}` : ""}
     ${previous ? `<p class="muted">Last logged ${esc(when(previous.date))}</p>` : ""}
+    ${previous ? button("machine-stats","View exercise stats",idAttr(e.key)) : ""}
+    ${suggestion ? `<div class="target"><strong>Next-session target · Set ${suggestion.index+1}</strong><p class="muted">${esc(suggestion.label)}</p>
+      ${suggestion.weight === undefined ? "" : button("use-target","Use " + loadLabel(suggestion))}</div>` : ""}
     <details ${building && !e.name ? "open" : ""}><summary>Exercise details</summary>
     <div class="fields">
     ${editIdentity ? input("Exercise name","name",e.name,'maxlength="200" required')+input("Muscle groups (comma-separated)","muscle",e.muscle,'maxlength="200" list="muscles"')+input("Equipment or machine model","equipment",e.equipment,'maxlength="200"') : ""}
     ${numeric("Default rest (s)","rest",e.rest,0,3600)}${numeric("Difficulty (1–5)","difficulty",e.difficulty,1,5)}
+    ${numeric("Smallest weight increment (kg)","increment",e.increment,0.01,100,"any")}
     ${input("Machine settings","settings",e.settings,'maxlength="200"')}${input("Superset group","superset",e.superset,'maxlength="40"')}
     </div>${area("Exercise notes","notes",e.notes)}
     ${select("Substitute exercise","substitution","",[["","Choose an exercise"],...EXERCISE_CATALOG.filter(p => p.id !== e.key).map(p => [p.id,p.name]),["custom","Custom exercise"]])}</details>
@@ -144,7 +152,8 @@ function workouts() {
     <div class="row">${button("save-routine","Save routine",'class="primary"')}${button("cancel-editor","Cancel")}</div>`;
   if (state.active) {
     const a = state.active, t = totals(a.exercises);
-    return heading(a.name, a.id === PUSH_ROUTINE_ID ? "The starting weights are editable. Use loads you can control on each machine." : "") + `<div class="metrics">${metric(t.count+"/"+t.slots,"Sets completed")}${metric(fmt(t.volume)+" kg","Session volume")}<div class="panel"><strong id="duration"></strong><small>Workout time</small></div></div>
+    return heading(a.name, a.id === PUSH_ROUTINE_ID ? "The starting weights are editable. Use loads you can control on each machine." :
+      a.id === PULL_ROUTINE_ID ? "Enter a comfortable load for each machine before completing a set." : "") + restSettings() + `<div class="metrics">${metric(t.count+"/"+t.slots,"Sets completed")}${metric(fmt(t.volume)+" kg","Session volume")}<div class="panel"><strong id="duration"></strong><small>Workout time</small></div></div>
     <progress id="set-progress" aria-label="Sets completed" value="${t.count}" max="${t.slots}"></progress>
     <div class="panel row">${button("pause",a.runningSince === null ? "Resume workout" : "Pause workout")}
     ${button("reuse","Use last session’s weights")}${button("reset","Reset workout")}${button("discard","Discard workout",'class="danger"')}${link("deleted","Deleted items")}</div>
@@ -152,7 +161,7 @@ function workouts() {
     <div class="panel">${area("Session notes","notes",a.notes)}${button("finish","Save session",`class="primary" ${t.count === 0 ? "disabled" : ""}`)}</div>`;
   }
   return heading("Workouts","Build a routine or start a saved workout.")+
-    `<div class="row">${button("new","Create routine",'class="primary"')}${link("deleted","Deleted items")}</div>`+
+    `<div class="row">${button("new","Create routine",'class="primary"')}${state.history.length ? button("repeat","Repeat last workout") : ""}${link("deleted","Deleted items")}</div>`+
     state.routines.map(r=>`<section class="panel"><h2>${esc(r.name)}</h2><p class="muted">${esc(r.kind)} · ${r.exercises.length} exercises</p><div class="row">
     ${button("start","Start",idAttr(r.id)+' class="primary"')}${button("edit","Edit",idAttr(r.id))}${button("duplicate","Duplicate",idAttr(r.id))}${button("delete-routine","Delete",idAttr(r.id)+' class="danger"')}</div></section>`).join("");
 }
@@ -188,6 +197,53 @@ function analytics() {
     <details><summary>View completed sets</summary>${h.notes ? `<p>${esc(h.notes)}</p>` : ""}${h.exercises.map(e=>`<p><strong>${esc(e.name)}</strong> · ${e.sets.filter(s=>s.done).map(s=>loadLabel(s)+" ("+setTypes[s.type]+(s.rir === null ? "" : ", RIR "+s.rir)+(s.rpe === null ? "" : ", RPE "+s.rpe)+")").join(", ") || "No sets logged"}${e.notes ? " · "+esc(e.notes) : ""}${e.settings ? " · Machine: "+esc(e.settings) : ""}${e.difficulty === null ? "" : " · Difficulty "+e.difficulty+"/5"}</p>`).join("")}</details></article>`;
   }).join("") || empty("No sessions saved yet.")}</section>`;
 }
+function stats() {
+  const history = sortedHistory();
+  const exercises = new Map();
+  for (const item of history) for (const e of item.exercises) {
+    if (e.sets.some(set => set.done) && !exercises.has(e.key)) exercises.set(e.key,e.name);
+  }
+  if (!exercises.has(statSelection.exercise)) statSelection.exercise = "";
+  const key = statSelection.exercise;
+  const measures = Object.entries(statMeasures).filter(([,m]) => key ? !m.totalOnly : !m.exerciseOnly);
+  if (!measures.some(([id]) => id === statSelection.measure)) statSelection.measure = "volume";
+  const measure = statSelection.measure;
+  const rows = statSeries(history,statSelection.range,key);
+  const sets = rows.flatMap(row => key ? row.sets : row.exercises.flatMap(e => e.sets)).filter(strengthSet);
+  const points = statValues(rows,measure,key);
+  const best = key ? sets.reduce((best,set) => set.weight > 0 && better(set,best) ? set : best,null) : null;
+  const first = points[0], last = points[points.length-1];
+  const change = first?.value > 0 && points.length > 1 ? (last.value - first.value) / first.value * 100 : null;
+  return heading("Stats") + `<div class="panel fields">
+    ${select("Date range","stat-range",statSelection.range,statRanges)}
+    ${select("Exercise","stat-exercise",key,[["","All workouts"],...[...exercises].sort((a,b) => a[1].localeCompare(b[1]))])}
+    ${select("Chart","stat-measure",measure,measures.map(([id,m]) => [id,m.name]))}</div>
+    <div class="metrics">${metric(rows.length,"Workouts")}${metric(fmt(statMeasures.volume.value(sets))+" kg","Strength volume")}
+    ${metric(sets.length,"Strength sets")}${metric(statMeasures.reps.value(sets),"Strength reps")}
+    ${key ? metric(best ? loadLabel(best) : "—","Best set in range") : metric(fmt(rows.reduce((n,r) => n + (r.duration ?? 0)/60000,0))+" min","Logged workout time")}
+    ${metric(change === null ? "—" : (change > 0 ? "+" : "")+fmt(change)+"%","Chart first to last")}</div>
+    ${progressChart(points,statMeasures[measure])}`;
+}
+function progressChart(points,measure) {
+  if (!points.length) return `<section class="panel"><h2>${measure.name}</h2>${empty("No matching data for this chart and date range.")}</section>`;
+  const drawn = points.slice(-90);
+  const max = drawn.reduce((highest,point) => Math.max(highest,point.value),1);
+  const firstTime = drawn[0].date.getTime(), lastTime = drawn[drawn.length-1].date.getTime();
+  const coords = drawn.map(({date,value}) => [
+    lastTime === firstTime ? 166 : (date.getTime()-firstTime)/(lastTime-firstTime)*308+12,
+    134-value/max*112
+  ]);
+  return `<section class="panel"><h2>${measure.name}</h2>
+    <p class="muted">${points.length > 90 ? "Showing the 90 most recent chart points. " : ""}Latest value ${fmt(points[points.length-1].value)} ${measure.unit}</p>
+    <svg class="chart-frame" viewBox="0 0 332 146" role="img" aria-label="${measure.name} over time in ${measure.unit}">
+      <line class="axis" x1="12" y1="134" x2="320" y2="134"></line><line class="axis" x1="12" y1="22" x2="320" y2="22"></line>
+      <text x="12" y="15">${fmt(max)} ${measure.unit}</text>
+      <polyline points="${coords.map(pair => pair.join(",")).join(" ")}"></polyline>
+      ${coords.map(([x,y],i) => `<circle cx="${x}" cy="${y}" r="4"><title>${esc(when(drawn[i].date))} · ${fmt(drawn[i].value)} ${measure.unit}</title></circle>`).join("")}</svg>
+    <div class="chart-labels"><span>${esc(when(drawn[0].date))}</span><span>${drawn.length > 1 ? esc(when(drawn[drawn.length-1].date)) : ""}</span></div>
+    <details><summary>Chart values</summary><table class="stat-table"><thead><tr><th scope="col">Date</th><th scope="col">${measure.name}</th></tr></thead><tbody>
+      ${[...drawn].reverse().map(p => `<tr><td>${esc(when(p.date))}</td><td>${fmt(p.value)} ${measure.unit}</td></tr>`).join("")}</tbody></table></details></section>`;
+}
 function calendar() {
   return heading("Calendar","Plan a routine for a future date.") +
     `<section class="panel"><h2>Schedule a workout</h2>${state.routines.length ? `<form id="plan-form"><div class="fields">
@@ -200,9 +256,26 @@ function calendar() {
 }
 function settings() {
   return heading("Settings")+`<section class="panel"><h2>Appearance</h2>${select("Theme","theme",state.theme,[["dark","Dark"],["light","Light"]])}</section>
+  ${restSettings(true)}
   <section class="panel"><h2>Backup and restore</h2><p>Workout data stays in this browser. Backups include your saved sessions, unfinished workout and Deleted items. Store backups privately.</p>
   <div class="row">${button("export","Export JSON backup",'class="primary"')}${button("import","Restore JSON backup")}</div></section>
-  <p class="muted">Version 2.0 · Phase 1</p>`;
+  <section class="panel"><h2>Install on iPhone</h2><p>In Safari, open Share and choose Add to Home Screen. Open the tracker online once from the Home Screen to prepare offline use.</p>
+  <p class="muted">On a new installation, restore a private JSON backup if your history is missing.</p></section>
+  <p class="muted">Version 2.1</p>`;
+}
+function restSettings(showSound = false) {
+  const { duration, sound } = state.timerPreferences;
+  return `<section class="panel rest-config"><h2>Rest duration</h2>
+    ${numeric("Custom rest (seconds)","rest-duration",duration,15,600)}
+    <div class="row">${[[90,"1:30"],[120,"2:00"],[null,"By exercise"]].map(([seconds,label]) =>
+      button("rest-preset",label,`data-seconds="${seconds ?? ""}" aria-pressed="${seconds === duration}"`)).join("")}</div>
+    <p class="muted" id="rest-duration-hint">${restDurationHint(duration)}</p>
+    ${showSound ? select("Rest sound","rest-sound",String(sound),[["false","Off"],["true","On"]]) : ""}
+    </section>`;
+}
+function restDurationHint(duration) {
+  return duration === null ? "Uses each set’s rest setting. The bottom button starts a 1:30 rest." :
+    "Uses " + clock(duration) + " for each new rest. Any running countdown keeps its current time.";
 }
 function exercisePicture(reference) {
   if (reference?.photo) {
@@ -214,6 +287,8 @@ function exercisePicture(reference) {
   return "";
 }
 function library() {
+  const logged = new Set(state.history.flatMap(session =>
+    session.exercises.filter(exercise => exercise.sets.some(set => set.done)).map(exercise => exercise.key)));
   const destinations = editor ? [["draft","Open routine draft"]] : [
     ...(state.active ? [["active","Current workout"]] : []),
     ...state.routines.map(r => ["routine:" + r.id, r.name]),
@@ -227,12 +302,13 @@ function library() {
       <p class="muted">${esc(e.muscles)}</p>
       ${e.targets ? `<p class="muted">${esc(e.targets)}</p>` : ""}
       <p>${esc(e.cue)}</p>
+      ${logged.has(e.id) ? button("machine-stats","View exercise stats",idAttr(e.id)) : ""}
       <form class="library-add" data-library-exercise="${esc(e.id)}">
         <label>Add to<select name="destination">${destinations.map(([value,name])=>`<option value="${esc(value)}">${esc(name)}</option>`).join("")}</select></label>
         <button class="primary">Add exercise</button>
       </form></details>`).join("") + "</div>";
 }
-const views = {dashboard,workouts,library,calendar,analytics,settings,deleted:deletedItems,
+const views = {dashboard,workouts,stats,library,calendar,analytics,settings,deleted:deletedItems,
   recovery:()=>heading("Recovery","Recovery logging arrives in Phase 3."),
   ai:()=>heading("AI analysis","Analysis exports arrive in Phase 3.")};
 function render(focus = false) {
@@ -246,25 +322,95 @@ function render(focus = false) {
   if (focus) $("content").focus();
   tickClock();
 }
+const timerControls = Object.fromEntries(["start","pause","minus","plus","stop"].map(action =>
+  [action,document.querySelector('[data-action="timer-'+action+'"]')]));
+let observedRestDeadline = 0;
+let soundContext;
+function prepareRestSound() {
+  if (!state.timerPreferences.sound) return;
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) return;
+  try {
+    soundContext ??= new Audio();
+    if (soundContext.state !== "running") soundContext.resume().catch(()=>{});
+  } catch {}
+}
+function playRestSound() {
+  if (!state.timerPreferences.sound || soundContext?.state !== "running") return;
+  const time = soundContext.currentTime;
+  const tone = soundContext.createOscillator();
+  const volume = soundContext.createGain();
+  tone.frequency.value = 660;
+  volume.gain.setValueAtTime(0.12,time);
+  volume.gain.exponentialRampToValueAtTime(0.001,time+0.36);
+  tone.connect(volume).connect(soundContext.destination);
+  tone.start(time);
+  tone.stop(time+0.36);
+}
+const restRemaining = (now = Date.now()) => Math.max(0,state.timer.remaining ?? state.timer.deadline-now);
 function tickClock() {
   const now = Date.now();
-  const restSeconds = Math.max(0, Math.ceil((state.timer.deadline - now) / 1000));
+  const restTime = restRemaining(now);
+  const resting = restTime > 0;
+  const paused = state.timer.remaining !== null;
   const workoutTime = state.active ? clock(Math.floor(elapsed(state.active, now) / 1000)) : null;
-  const showWorkout = restSeconds === 0 && workoutTime !== null;
-  $("clock").textContent = showWorkout ? workoutTime : clock(restSeconds);
-  $("timer-label").textContent = showWorkout
-    ? (state.active.runningSince === null ? "Workout paused" : "Workout time")
-    : "Rest timer";
+  const showWorkout = !resting && workoutTime !== null;
+  $("clock").textContent = showWorkout ? workoutTime : clock(Math.ceil(restTime/1000));
+  $("timer-label").textContent = showWorkout ?
+    (state.active.runningSince === null ? "Workout paused" : "Workout time") :
+    paused ? "Rest paused" : "Rest timer";
   const restStatus = $("rest-status");
-  const status = restSeconds === 0 && state.timer.deadline ? "Rest complete" : "";
+  const complete = !resting && Boolean(state.timer.deadline);
+  const status = complete ? "Rest complete" : "";
   if (restStatus.textContent !== status) restStatus.textContent = status;
-  document.querySelector('[data-action="timer-plus"]').disabled = restSeconds === 0;
-  document.querySelector('[data-action="timer-stop"]').disabled = !state.timer.deadline;
+  if (complete && state.timer.deadline === observedRestDeadline) playRestSound();
+  observedRestDeadline = resting && !paused ? state.timer.deadline : 0;
+  timerControls.start.hidden = resting;
+  timerControls.start.textContent = "Rest " + clock(state.timerPreferences.duration ?? 90);
+  timerControls.pause.textContent = paused ? "Resume" : "Pause";
+  timerControls.pause.setAttribute("aria-label",paused ? "Resume rest" : "Pause rest");
+  for (const action of ["pause","minus","plus","stop"]) timerControls[action].hidden = !resting;
   if ($("duration") && workoutTime !== null) $("duration").textContent = workoutTime;
 }
 function startTimer(seconds,name) {
-  state.timer = {deadline: seconds ? Date.now()+seconds*1000 : 0,name};
+  state.timer = { ...emptyTimer(), deadline: seconds ? Date.now()+seconds*1000 : 0, name };
   persist();
+  tickClock();
+}
+function pauseRest() {
+  const remaining = restRemaining();
+  if (!remaining) return tickClock();
+  const paused = state.timer.remaining !== null;
+  state.timer.remaining = paused ? null : Math.min(3600000,remaining);
+  state.timer.deadline = paused ? Date.now()+remaining : 0;
+  persist();
+  tickClock();
+}
+function adjustRest(seconds) {
+  const remaining = restRemaining();
+  if (!remaining) return tickClock();
+  const next = Math.min(3600000,remaining+seconds*1000);
+  if (next <= 0) {
+    state.timer.remaining = null;
+    state.timer.deadline = Date.now();
+    observedRestDeadline = state.timer.deadline;
+  } else if (state.timer.remaining !== null) {
+    state.timer.remaining = next;
+  } else {
+    state.timer.deadline = Date.now()+next;
+  }
+  persist();
+  tickClock();
+}
+function setRestDuration(seconds) {
+  state.timerPreferences.duration = seconds;
+  notify(persist() ? "Rest duration updated." : "Rest duration updated for this tab.");
+  const input = $("content").querySelector('[data-field="rest-duration"]');
+  input.value = seconds ?? "";
+  $("rest-duration-hint").textContent = restDurationHint(seconds);
+  for (const preset of $("content").querySelectorAll('[data-action="rest-preset"]')) {
+    preset.setAttribute("aria-pressed",preset.dataset.seconds === String(seconds ?? ""));
+  }
   tickClock();
 }
 function start(routine) {
@@ -277,6 +423,16 @@ function start(routine) {
     persist();
   }
   go("workouts");
+}
+function repeatLastWorkout() {
+  if (state.active) return go("workouts");
+  const last = sortedHistory()[0];
+  if (!last?.exercises.length) return;
+  const exercises = last.exercises.map(exercise => ({
+    ...exercise, difficulty:null,
+    sets:exercise.sets.map(set => ({ ...set, rir:null, rpe:null }))
+  }));
+  start({ id:uid(), name:last.name, kind:"Custom", exercises });
 }
 function finish() {
   const a=state.active, t=totals(a.exercises);
@@ -297,7 +453,7 @@ function finish() {
     }
   }
   state.active=null;
-  state.timer={deadline:0,name:""};
+  state.timer=emptyTimer();
   const saved = persist();
   notify((saved ? "Workout saved." : "Workout logged for this tab.") + (improved.length ? " Personal records: "+improved.map(([,r])=>r.name).join(", ")+ "." : ""));
   go("analytics");
@@ -321,14 +477,14 @@ function patchField(target, object, field) {
     return;
   }
   const minimum = Number(target.min), maximum = Number(target.max), n = target.valueAsNumber;
-  const nullableField = ["difficulty","rir","rpe","minutes"].includes(field) || (field === "rest" && "done" in object);
+  const nullableField = ["difficulty","rir","rpe","minutes","increment"].includes(field) || (field === "rest" && "done" in object);
   if (target.value === "" && nullableField) object[field]=null;
   else if (between(n,minimum,maximum) && (target.step === "any" || Number.isInteger(n))) object[field]=n;
   target.value=object[field] ?? "";
 }
 function chosenExercise(key) {
-  const machine = PUSH_MACHINES.find(e => e.id === key);
-  if (machine) return pushExercise(machine);
+  const machine = EXERCISE_CATALOG.find(e => e.id === key && e.equipment);
+  if (machine) return machineExercise(machine);
   return legExercises().find(e=>e.key === key) || {...blankExercise(),name:"Custom exercise"};
 }
 function addFromLibrary(form) {
@@ -397,6 +553,32 @@ $("content").addEventListener("change", event=>{
   const target=event.target, field=target.dataset.field;
   if (!field) return;
   if (field === "theme") { state.theme=target.value; persist(); render(); return; }
+  if (field === "rest-duration") {
+    if (target.value === "") return setRestDuration(null);
+    if (!whole(target.valueAsNumber,15,600)) {
+      target.value = state.timerPreferences.duration ?? "";
+      return notify("Enter a rest duration from 15 to 600 seconds.");
+    }
+    return setRestDuration(target.valueAsNumber);
+  }
+  if (field === "rest-sound") {
+    state.timerPreferences.sound = target.value === "true";
+    prepareRestSound();
+    persist();
+    return;
+  }
+  if (field.startsWith("stat-")) {
+    const value = target.value;
+    if (field === "stat-range") statSelection.range = value;
+    if (field === "stat-exercise") {
+      statSelection.exercise = value;
+      statSelection.measure = value ? "weight" : "volume";
+    }
+    if (field === "stat-measure") statSelection.measure = value;
+    render();
+    $("content").querySelector('[data-field="'+field+'"]').focus();
+    return;
+  }
   const routine=editor || state.active;
   if (!routine) return;
   const container=target.closest("[data-exercise]");
@@ -485,6 +667,20 @@ document.addEventListener("click", event=>{
   switch (action) {
     case "start": return start(routine);
     case "continue": return go("workouts");
+    case "repeat": return repeatLastWorkout();
+    case "machine-stats":
+      statSelection.exercise=id;
+      statSelection.measure="weight";
+      return go("stats");
+    case "use-target": {
+      const target = nextTarget(exercise,state.history);
+      if (target?.weight === undefined) return;
+      const set = exercise.sets[target.index];
+      set.weight = target.weight;
+      set.reps = target.reps;
+      notify(persist() ? "Target applied. You can still edit the set." : "Target applied for this tab.");
+      break;
+    }
     case "new":
       editor={id:uid(),name:"",kind:"Custom",exercises:[blankExercise()]}; break;
     case "edit": editor=copy(routine); break;
@@ -529,14 +725,19 @@ document.addEventListener("click", event=>{
       state.deleted.history.splice(index,1);
       notify(persist() ? "Session permanently deleted." : "Session removed for this tab."); break;
     }
-    case "timer-start": return startTimer(90,"Manual");
+    case "rest-preset": return setRestDuration(b.dataset.seconds === "" ? null : Number(b.dataset.seconds));
+    case "timer-start":
+      prepareRestSound();
+      return startTimer(state.timerPreferences.duration ?? 90,"Manual");
+    case "timer-pause":
+      prepareRestSound();
+      return pauseRest();
     case "timer-stop": return startTimer(0,"");
-    case "timer-plus":
-      if (state.timer.deadline <= Date.now()) return tickClock();
-      state.timer.deadline += 15000;
-      persist();
-      return tickClock();
-    case "exercise-rest": return startTimer(exercise.rest,exercise.name);
+    case "timer-minus": return adjustRest(-15);
+    case "timer-plus": return adjustRest(15);
+    case "exercise-rest":
+      prepareRestSound();
+      return startTimer(state.timerPreferences.duration ?? exercise.rest,exercise.name);
     case "tick": {
       const s=exercise.sets[row];
       s.done=!s.done;
@@ -544,12 +745,13 @@ document.addEventListener("click", event=>{
       b.setAttribute("aria-pressed",s.done);
       b.setAttribute("aria-label","Set "+(row+1)+(s.done ? " done" : " complete"));
       if (s.done) {
+        prepareRestSound();
         const next = s.type === "superset" && exercise.superset && current.exercises.find(e =>
           e !== exercise && e.superset === exercise.superset && e.sets[row]?.type === "superset" && !e.sets[row].done);
         if (next) {
           startTimer(0,"");
           notify("Superset: next exercise is " + next.name + ".");
-        } else startTimer(s.rest ?? exercise.rest,exercise.name);
+        } else startTimer(state.timerPreferences.duration ?? s.rest ?? exercise.rest,exercise.name);
       } else persist();
       return activeSummary();
     }
@@ -610,3 +812,7 @@ window.addEventListener("pageshow",tickClock);
 load();
 render();
 setInterval(tickClock,250);
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(()=>{});
+}

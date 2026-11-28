@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "My Gym Tracker",
+  "short_name": "Gym Tracker",
+  "description": "Local workout logging, rest timing and training progress.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#111713",
+  "theme_color": "#111713",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

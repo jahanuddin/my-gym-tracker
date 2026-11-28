@@ -39,4 +39,27 @@ const PUSH_MACHINES = [
     cue: "Set the handles near shoulder height. Keep your back against the pad and press upward without arching."
   }
 ];
-const EXERCISE_CATALOG = [...PLAN, ...PUSH_MACHINES];
+
+const PULL_MACHINES = [
+  {
+    id: "cable-station-4-lat-pulldown", name: "Lat pulldown · Cable Station 4", equipment: "Cable station",
+    muscles: "Back, Biceps", rest: 120, sets: [[0, 12], [0, 12], [0, 12]],
+    targets: "3 sets · 10–12 reps", cue: "Keep your chest lifted and pull the bar toward your upper chest without swinging. Return under control."
+  },
+  {
+    id: "cable-station-4-seated-row", name: "Seated row · Cable Station 4", equipment: "Cable station",
+    muscles: "Back, Biceps", rest: 120, sets: [[0, 12], [0, 12], [0, 12]],
+    targets: "3 sets · 10–12 reps", cue: "Sit tall, pull the handles toward your lower ribs and keep your torso still."
+  },
+  {
+    id: "pec-deck-reverse-fly", name: "Reverse fly · Pectoral/Reverse Fly", equipment: "Selectorized machine",
+    muscles: "Shoulders, Back", rest: 90, sets: [[0, 15], [0, 15], [0, 15]],
+    targets: "3 sets · 12–15 reps", cue: "Face the pad, set the handles around shoulder height and open your arms with a soft bend at the elbows."
+  },
+  {
+    id: "cable-station-4-biceps-curl", name: "Cable biceps curl · Cable Station 4", equipment: "Cable station",
+    muscles: "Biceps", rest: 75, sets: [[0, 12], [0, 12], [0, 12]],
+    targets: "3 sets · 10–12 reps", cue: "Use the low pulley. Keep your elbows near your sides and lower the bar slowly without rocking back."
+  }
+];
+const EXERCISE_CATALOG = [...PLAN, ...PUSH_MACHINES, ...PULL_MACHINES];
