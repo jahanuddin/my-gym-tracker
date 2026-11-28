@@ -109,14 +109,14 @@ function comparison(previous, index) {
 }
 function exerciseCard(e,i,mode,length) {
   const building = mode === "edit";
-  const original = PLAN.find(p => p.id === e.key);
+  const reference = EXERCISE_CATALOG.find(p => p.id === e.key);
   const previous = building ? null : latestExercise(state.history,e.key);
-  const editIdentity = building || (!original && !e.sets.some(s => s.done));
+  const editIdentity = building || (!reference && !e.sets.some(s => s.done));
   return `<article class="panel" data-exercise="${i}"><div class="row">
-    ${original ? `<img class="exercise-photo" src="${original.photo}" alt="${esc(original.name)} machine reference">` : ""}
+    ${exercisePicture(reference)}
     <div><h3>${esc(e.name || "New exercise")}</h3><small>${esc([e.muscle,e.equipment].filter(Boolean).join(" · "))}</small></div>
     ${!building ? button("exercise-rest","Rest") : ""}</div>
-    ${original ? `<p class="muted">${esc(original.cue)}</p>${original.warm ? `<p class="muted">Suggested warm-up · ${esc(original.warm)}</p>` : ""}` : ""}
+    ${reference ? `<p class="muted">${esc(reference.cue)}</p>${reference.warm ? `<p class="muted">Suggested warm-up · ${esc(reference.warm)}</p>` : ""}` : ""}
     ${previous ? `<p class="muted">Last logged ${esc(when(previous.date))}</p>` : ""}
     <details ${building && !e.name ? "open" : ""}><summary>Exercise details</summary>
     <div class="fields">
@@ -124,7 +124,7 @@ function exerciseCard(e,i,mode,length) {
     ${numeric("Default rest (s)","rest",e.rest,0,3600)}${numeric("Difficulty (1–5)","difficulty",e.difficulty,1,5)}
     ${input("Machine settings","settings",e.settings,'maxlength="200"')}${input("Superset group","superset",e.superset,'maxlength="40"')}
     </div>${area("Exercise notes","notes",e.notes)}
-    ${select("Substitute exercise","substitution","",[["","Choose an exercise"],...PLAN.filter(p => p.id !== e.key).map(p => [p.id,p.name]),["custom","Custom exercise"]])}</details>
+    ${select("Substitute exercise","substitution","",[["","Choose an exercise"],...EXERCISE_CATALOG.filter(p => p.id !== e.key).map(p => [p.id,p.name]),["custom","Custom exercise"]])}</details>
     ${e.sets.map((s,j) => `<div class="set" data-set="${j}"><div class="row between"><strong>Set ${j+1}</strong>${comparison(previous,j)}
       ${building ? button("remove-set","Remove set",e.sets.length === 1 ? "disabled" : "") : button("tick",s.done ? "✓ Done" : "Mark done",`aria-pressed="${s.done}" aria-label="Set ${j+1} ${s.done ? "done" : "complete"}"`)}</div>
       <div class="fields">${numeric("Weight (kg)","weight",s.weight,0,1000,"any")}${numeric("Reps","reps",s.reps,1,200)}
@@ -135,7 +135,7 @@ function exerciseCard(e,i,mode,length) {
     ${button("remove-exercise","Remove exercise",length === 1 ? "disabled" : "")}</div></article>`;
 }
 function addExercise() {
-  return `<div class="panel">${select("Add exercise","addExercise","",[["","Choose an exercise"],...PLAN.map(e=>[e.id,e.name]),["custom","Custom exercise"]])}
+  return `<div class="panel">${select("Add exercise","addExercise","",[["","Choose an exercise"],...EXERCISE_CATALOG.map(e=>[e.id,e.name]),["custom","Custom exercise"]])}
     <datalist id="muscles">${groups.map(m=>`<option value="${esc(m)}"></option>`).join("")}</datalist></div>`;
 }
 function workouts() {
@@ -144,7 +144,7 @@ function workouts() {
     <div class="row">${button("save-routine","Save routine",'class="primary"')}${button("cancel-editor","Cancel")}</div>`;
   if (state.active) {
     const a = state.active, t = totals(a.exercises);
-    return heading(a.name) + `<div class="metrics">${metric(t.count+"/"+t.slots,"Sets completed")}${metric(fmt(t.volume)+" kg","Session volume")}<div class="panel"><strong id="duration"></strong><small>Workout time</small></div></div>
+    return heading(a.name, a.id === PUSH_ROUTINE_ID ? "The starting weights are editable. Use loads you can control on each machine." : "") + `<div class="metrics">${metric(t.count+"/"+t.slots,"Sets completed")}${metric(fmt(t.volume)+" kg","Session volume")}<div class="panel"><strong id="duration"></strong><small>Workout time</small></div></div>
     <progress id="set-progress" aria-label="Sets completed" value="${t.count}" max="${t.slots}"></progress>
     <div class="panel row">${button("pause",a.runningSince === null ? "Resume workout" : "Pause workout")}
     ${button("reuse","Use last session’s weights")}${button("reset","Reset workout")}${button("discard","Discard workout",'class="danger"')}</div>
@@ -187,9 +187,22 @@ function settings() {
   <div class="row">${button("export","Export JSON backup",'class="primary"')}${button("import","Restore JSON backup")}</div></section>
   <p class="muted">Version 2.0 · Phase 1</p>`;
 }
+function exercisePicture(reference) {
+  if (reference?.photo) {
+    return `<img class="exercise-photo" src="${reference.photo}" alt="${esc(reference.name)} machine reference">`;
+  }
+  if (reference?.illustration) {
+    return `<span class="exercise-photo machine-picture machine-${reference.illustration}" aria-hidden="true"></span>`;
+  }
+  return "";
+}
 function library() {
-  return heading("Exercise library","Original Technogym leg routine references.")+
-    '<div class="grid">'+PLAN.map(e=>`<article class="panel"><div class="row"><img class="exercise-photo" src="${e.photo}" alt="${esc(e.name)} machine reference"><h2>${esc(e.name)}</h2></div><p class="muted">${esc(e.muscles)}</p><p>${esc(e.cue)}</p></article>`).join("")+"</div>";
+  return heading("Exercise library","Technogym machine references for Leg day and Chest, Shoulders & Triceps.") +
+    '<div class="grid">' + EXERCISE_CATALOG.map(e => `<article class="panel">
+      <div class="row">${exercisePicture(e)}<h2>${esc(e.name)}</h2></div>
+      <p class="muted">${esc(e.muscles)}</p>
+      ${e.targets ? `<p class="muted">${esc(e.targets)}</p>` : ""}
+      <p>${esc(e.cue)}</p></article>`).join("") + "</div>";
 }
 const views = {dashboard,workouts,library,calendar,analytics,settings,
   recovery:()=>heading("Recovery","Recovery logging arrives in Phase 3."),
@@ -286,6 +299,8 @@ function patchField(target, object, field) {
   target.value=object[field] ?? "";
 }
 function chosenExercise(key) {
+  const machine = PUSH_MACHINES.find(e => e.id === key);
+  if (machine) return pushExercise(machine);
   return legExercises().find(e=>e.key === key) || {...blankExercise(),name:"Custom exercise"};
 }
 function activeSummary() {
