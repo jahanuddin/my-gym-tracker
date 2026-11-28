@@ -5,37 +5,43 @@ const PUSH_MACHINES = [
   {
     id: "chest-press-selection", name: "Chest press · Chest Press Sel", equipment: "Selectorized machine",
     muscles: "Chest, Shoulders, Triceps", rest: 120, sets: [[20, 15], [25, 15], [30, 12], [40, 12]],
-    targets: "4 sets · 12–15 reps · 20–40 kg", illustration: 1,
+    targets: "4 sets · 12–15 reps · 20–40 kg",
+    technogymPage: "https://www.technogym.com/en-GB/product/selection-700-chest-press_MNFC.html",
     cue: "Set the seat so the handles line up with mid-chest. Keep your back supported and return the handles slowly."
   },
   {
     id: "pec-deck-chest-fly", name: "Chest fly · Pectoral/Reverse Fly", equipment: "Selectorized machine",
     muscles: "Chest, Shoulders", rest: 90, sets: [[15, 12], [15, 12], [20, 10]],
-    targets: "3 sets · 10–12 reps · 15–20 kg", illustration: 2,
+    targets: "3 sets · 10–12 reps · 15–20 kg",
+    technogymPage: "https://www.technogym.com/en-GB/product/selection-700-dual-pectoral-reverse-fly_MNNC.html",
     cue: "Use the chest fly setting. Keep a soft bend in your elbows and stop the return before your shoulders feel pulled back."
   },
   {
     id: "chest-press-pure", name: "Chest press · Chest Press Pure", equipment: "Plate-loaded machine",
     muscles: "Chest, Shoulders, Triceps", rest: 120, sets: [[20, 12], [30, 12], [40, 12]],
-    targets: "3 sets · 12 reps · 20–40 kg", illustration: 3,
+    targets: "3 sets · 12 reps · 20–40 kg",
+    technogymPage: "https://www.technogym.com/en-GB/product/pure-strength-chest-press_MG05.html",
     cue: "Keep both sides evenly loaded, feet planted and back supported. Log total added plate weight across both sides consistently."
   },
   {
     id: "cable-stations-4-pushdown", name: "Triceps pushdown · Cable Stations 4", equipment: "Cable station",
     muscles: "Triceps", rest: 75, sets: [[15, 15], [20, 15], [25, 15], [30, 15]],
-    targets: "4 sets · 15 reps · 15–30 kg", illustration: 4,
+    targets: "4 sets · 15 reps · 15–30 kg",
+    technogymPage: "https://www.technogym.com/en-GB/product/cable-station-4_MQ0D.html",
     cue: "Use the high pulley, keep your elbows by your sides and straighten your arms without leaning onto the bar."
   },
   {
     id: "unica-reverse-grip-overhead-extension", name: "Reverse-grip overhead triceps extension · Unica", equipment: "Cable multigym",
     muscles: "Triceps", rest: 75, sets: [[15, 12], [20, 12], [25, 12]],
-    targets: "3 sets · 12 reps · 15–25 kg", illustration: 5,
+    targets: "3 sets · 12 reps · 15–25 kg",
+    technogymPage: "https://www.technogym.com/en-GB/product/unica_M310.html",
     cue: "Use a comfortable overhead position and a secure, palms-up grip. Keep your upper arms steady and extend smoothly."
   },
   {
     id: "shoulder-press-selection", name: "Shoulder press · Shoulder Press Sel", equipment: "Selectorized machine",
     muscles: "Shoulders, Triceps", rest: 120, sets: [[20, 15], [20, 12], [20, 12]],
-    targets: "3 sets · 12–15 reps · 20 kg", illustration: 6,
+    targets: "3 sets · 12–15 reps · 20 kg",
+    technogymPage: "https://www.technogym.com/en-GB/product/selection-700-shoulder-press_MNEC.html",
     cue: "Set the handles near shoulder height. Keep your back against the pad and press upward without arching."
   }
 ];

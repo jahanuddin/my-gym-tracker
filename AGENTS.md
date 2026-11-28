@@ -14,6 +14,7 @@ Work on a development branch and open a pull request. Merge into main only with 
 ## Data and security
 
 - Keep original exercises, pictures, tick boxes, load and rep editing, countdown, history, records and backups.
+- Use licensed or original in-app machine imagery. When manufacturer images lack public-site permission, link to the official gallery.
 - Preserve browser data and support backwards-compatible migrations and backup restores. Version storage formats. Leave the v1 data entry intact. Validate before replacing data and retain the previous state if a restore fails.
 - Move removed routines, their planned dates and saved sessions to Deleted items. Keep them in local backups and allow restoration or explicit permanent deletion. Keep the original Leg day preset available for recovery.
 - Treat imports and user text as untrusted. Validate numbers, dates and sizes, escape text in markup, and keep the restrictive content security policy. Use synthetic fixtures only.

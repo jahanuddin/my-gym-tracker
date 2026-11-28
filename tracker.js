@@ -117,6 +117,7 @@ function exerciseCard(e,i,mode,length) {
     <div><h3>${esc(e.name || "New exercise")}</h3><small>${esc([e.muscle,e.equipment].filter(Boolean).join(" · "))}</small></div>
     ${!building ? button("exercise-rest","Rest") : ""}</div>
     ${reference ? `<p class="muted">${esc(reference.cue)}</p>${reference.warm ? `<p class="muted">Suggested warm-up · ${esc(reference.warm)}</p>` : ""}` : ""}
+    ${manufacturerPhotos(reference)}
     ${previous ? `<p class="muted">Last logged ${esc(when(previous.date))}</p>` : ""}
     <details ${building && !e.name ? "open" : ""}><summary>Exercise details</summary>
     <div class="fields">
@@ -208,10 +209,12 @@ function exercisePicture(reference) {
   if (reference?.photo) {
     return `<img class="exercise-photo" src="${reference.photo}" alt="${esc(reference.name)} machine reference">`;
   }
-  if (reference?.illustration) {
-    return `<span class="exercise-photo machine-picture machine-${reference.illustration}" aria-hidden="true"></span>`;
-  }
   return "";
+}
+function manufacturerPhotos(reference) {
+  if (!reference?.technogymPage) return "";
+  return `<p><a class="photo-link" href="${esc(reference.technogymPage)}" target="_blank" rel="noopener noreferrer"
+    aria-label="View Technogym photos for ${esc(reference.name)} (opens in a new tab)">View Technogym photos</a></p>`;
 }
 function library() {
   const destinations = editor ? [["draft","Open routine draft"]] : [
@@ -219,7 +222,7 @@ function library() {
     ...state.routines.map(r => ["routine:" + r.id, r.name]),
     ["new", "New routine"]
   ];
-  return heading("Exercise library","Tap a machine to see the exercise and add it to a workout.") +
+  return heading("Exercise library","Tap an exercise to see its details and add it to a workout.") +
     `<div class="panel"><label>Search exercises<input id="library-search" type="search" placeholder="Name, muscle or equipment" autocomplete="off"></label>
     <p class="muted" id="library-count" role="status">${EXERCISE_CATALOG.length} exercises</p></div>` +
     '<div class="grid library-list">' + EXERCISE_CATALOG.map(e => `<details class="panel" data-library-search="${esc([e.name,e.muscles,"Technogym",e.equipment].join(" ").toLowerCase())}">
@@ -227,6 +230,7 @@ function library() {
       <p class="muted">${esc(e.muscles)}</p>
       ${e.targets ? `<p class="muted">${esc(e.targets)}</p>` : ""}
       <p>${esc(e.cue)}</p>
+      ${manufacturerPhotos(e)}
       <form class="library-add" data-library-exercise="${esc(e.id)}">
         <label>Add to<select name="destination">${destinations.map(([value,name])=>`<option value="${esc(value)}">${esc(name)}</option>`).join("")}</select></label>
         <button class="primary">Add exercise</button>

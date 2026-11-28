@@ -33,13 +33,6 @@ textarea{min-height:68px;resize:vertical}details{margin:8px 0}summary{cursor:poi
 #timer-label,#rest-status{font-size:.72rem;display:block}
 @media(max-width:490px){.metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.metrics .panel{padding:9px}.metrics strong{font-size:1.12rem}.metrics small{font-size:.72rem}.set details .fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 progress{display:block;width:100%;margin:12px 0;accent-color:var(--accent)}
-.machine-picture{display:block;flex:none;background:#25312b url("push-machines.webp") no-repeat;background-size:300% 200%;height:64px}
-.machine-1{background-position:0 0}
-.machine-2{background-position:50% 0}
-.machine-3{background-position:100% 0}
-.machine-4{background-position:0 100%}
-.machine-5{background-position:50% 100%}
-.machine-6{background-position:100% 100%}
 .library-list{align-items:start}
 .library-list .panel{margin:0}
 .library-summary{display:flex;align-items:center;gap:10px;min-height:44px;padding:0;list-style:none}
@@ -50,3 +43,4 @@ progress{display:block;width:100%;margin:12px 0;accent-color:var(--accent)}
 .library-list details[open] .library-chevron{transform:rotate(90deg)}
 .library-add button{margin-top:8px}
 #library-count{margin:8px 0 0}
+.photo-link{display:inline-flex;align-items:center;min-height:44px}
