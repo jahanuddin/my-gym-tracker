@@ -24,6 +24,10 @@ function legExercises(sets) {
   }));
 }
 
+const LEG_ROUTINE_ID = "leg-day";
+const legRoutine = () => ({ id: LEG_ROUTINE_ID, name: "Leg day", kind: "Lower body", exercises: legExercises() });
+const emptyDeleted = () => ({ routines: [], history: [] });
+
 function pushExercise(machine) {
   return {
     ...blankExercise(), key: machine.id, name: machine.name, muscle: machine.muscles,
@@ -46,8 +50,8 @@ function withPushRoutine(saved) {
 
 function freshState() {
   return withPushRoutine({
-    version: 2, theme: "dark", routines: [{ id: "leg-day", name: "Leg day", kind: "Lower body", exercises: legExercises() }],
-    history: [], plans: [], active: null, timer: { deadline: 0, name: "" }
+    version: 2, theme: "dark", routines: [legRoutine()], history: [], plans: [],
+    deleted: emptyDeleted(), active: null, timer: { deadline: 0, name: "" }
   });
 }
 const between = (v, min, max) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
@@ -91,21 +95,26 @@ const validExercise = e => e && id(e.key) && text(e.name) && e.name.trim() && te
   text(e.superset, 40) && nullable(e.difficulty, v => whole(v, 1, 5)) && list(e.sets, validSet, 100) && e.sets.length;
 const validRoutine = r => r && id(r.id) && text(r.name) && r.name.trim() && text(r.kind) &&
   list(r.exercises, validExercise, 100) && r.exercises.length;
+const validSession = h => h && id(h.id) && date(h.date) && text(h.name) && text(h.notes, 2000) &&
+  nullable(h.duration, v => between(v, 0, Number.MAX_SAFE_INTEGER)) && list(h.exercises, validExercise, 100);
+const validPlan = p => p && id(p.id) && id(p.routineId) && day(p.day);
+const validDeleted = d => d && list(d.routines, entry => entry && validRoutine(entry.routine) &&
+  list(entry.plans, p => validPlan(p) && p.routineId === entry.routine.id, 5000), Infinity) &&
+  list(d.history, validSession, Infinity);
 function readState(raw) {
   if (raw?.version === undefined || raw.version === 1) return migrate(raw);
   if (raw.version !== 2 || !["dark", "light"].includes(raw.theme) ||
       (raw.pushRoutineAdded !== undefined && typeof raw.pushRoutineAdded !== "boolean") ||
       !list(raw.routines, validRoutine, 500) ||
       new Set(raw.routines.map(r => r.id)).size !== raw.routines.length ||
-      !list(raw.history, h => h && id(h.id) && date(h.date) && text(h.name) && text(h.notes, 2000) &&
-        nullable(h.duration, v => between(v, 0, Number.MAX_SAFE_INTEGER)) && list(h.exercises, validExercise, 100), Infinity) ||
-      !list(raw.plans, p => p && id(p.id) && id(p.routineId) && day(p.day), 5000) ||
+      !list(raw.history, validSession, Infinity) || !list(raw.plans, validPlan, 5000) ||
+      (raw.deleted !== undefined && !validDeleted(raw.deleted)) ||
       !nullable(raw.active, a => validRoutine(a) && text(a.notes, 2000) &&
         between(a.elapsed, 0, Number.MAX_SAFE_INTEGER) && nullable(a.runningSince, v => between(v, 0, Date.now()))) ||
       !between(raw.timer?.deadline, 0, 8640000000000000) || !text(raw.timer.name)) {
     throw new Error("Invalid version 2 backup");
   }
-  return withPushRoutine(raw);
+  return withPushRoutine({ ...raw, deleted: raw.deleted ?? emptyDeleted() });
 }
 
 function totals(exercises) {

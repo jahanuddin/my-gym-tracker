@@ -15,6 +15,7 @@ Work on a development branch and open a pull request. Merge into main only with 
 
 - Keep original exercises, pictures, tick boxes, load and rep editing, countdown, history, records and backups.
 - Preserve browser data and support backwards-compatible migrations and backup restores. Version storage formats. Leave the v1 data entry intact. Validate before replacing data and retain the previous state if a restore fails.
+- Move removed routines, their planned dates and saved sessions to Deleted items. Keep them in local backups and allow restoration or explicit permanent deletion. Keep the original Leg day preset available for recovery.
 - Treat imports and user text as untrusted. Validate numbers, dates and sizes, escape text in markup, and keep the restrictive content security policy. Use synthetic fixtures only.
 - Keep actual workout and health records, personal information and credentials out of the repository, tests and public site. No trackers, advertising or unnecessary external services.
 - Verify normal user flows, mobile widths, Safari where available, migration and persistence, logging, backup import/export, timers, offline support and privacy. Report completed features, test results, bugs, limitations, security concerns, outstanding work and simple publishing steps after each phase. Distinguish phone and Home Screen checks from desktop simulation.

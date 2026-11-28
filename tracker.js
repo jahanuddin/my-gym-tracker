@@ -59,8 +59,8 @@ const metric = (n,label) => `<div class="panel"><strong>${esc(n)}</strong><small
 const idAttr = id => `data-id="${esc(id)}"`;
 const sortedHistory = () => [...state.history].sort((a,b) => Date.parse(b.date) - Date.parse(a.date));
 const findRoutine = id => state.routines.find(r => r.id === id);
-const preferred = () => findRoutine("leg-day") || state.routines[0];
-const route = () => Object.keys(routes).includes(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard";
+const preferred = () => findRoutine(LEG_ROUTINE_ID) || state.routines[0];
+const route = () => Object.keys(views).includes(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard";
 function go(next) {
   if (location.hash === "#" + next) render();
   else location.hash = next;
@@ -147,14 +147,31 @@ function workouts() {
     return heading(a.name, a.id === PUSH_ROUTINE_ID ? "The starting weights are editable. Use loads you can control on each machine." : "") + `<div class="metrics">${metric(t.count+"/"+t.slots,"Sets completed")}${metric(fmt(t.volume)+" kg","Session volume")}<div class="panel"><strong id="duration"></strong><small>Workout time</small></div></div>
     <progress id="set-progress" aria-label="Sets completed" value="${t.count}" max="${t.slots}"></progress>
     <div class="panel row">${button("pause",a.runningSince === null ? "Resume workout" : "Pause workout")}
-    ${button("reuse","Use last session’s weights")}${button("reset","Reset workout")}${button("discard","Discard workout",'class="danger"')}</div>
+    ${button("reuse","Use last session’s weights")}${button("reset","Reset workout")}${button("discard","Discard workout",'class="danger"')}${link("deleted","Deleted items")}</div>
     ${a.exercises.map((e,i)=>exerciseCard(e,i,"active",a.exercises.length)).join("")}${addExercise()}
     <div class="panel">${area("Session notes","notes",a.notes)}${button("finish","Save session",`class="primary" ${t.count === 0 ? "disabled" : ""}`)}</div>`;
   }
   return heading("Workouts","Build a routine or start a saved workout.")+
-    button("new","Create routine",'class="primary"')+
+    `<div class="row">${button("new","Create routine",'class="primary"')}${link("deleted","Deleted items")}</div>`+
     state.routines.map(r=>`<section class="panel"><h2>${esc(r.name)}</h2><p class="muted">${esc(r.kind)} · ${r.exercises.length} exercises</p><div class="row">
     ${button("start","Start",idAttr(r.id)+' class="primary"')}${button("edit","Edit",idAttr(r.id))}${button("duplicate","Duplicate",idAttr(r.id))}${button("delete-routine","Delete",idAttr(r.id)+' class="danger"')}</div></section>`).join("");
+}
+function canRestoreLegPreset() {
+  return !findRoutine(LEG_ROUTINE_ID) && !state.deleted.routines.some(entry => entry.routine.id === LEG_ROUTINE_ID);
+}
+function deletedItems() {
+  const deletedRoutines = state.deleted.routines.map(({routine, plans}) => `<div class="item row between">
+    <div><strong>${esc(routine.name)}</strong><div class="muted">${routine.exercises.length} exercises · ${plans.length} planned dates</div></div>
+    <div class="row">${button("restore-routine","Restore",idAttr(routine.id))}${button("purge-routine","Delete permanently",idAttr(routine.id)+' class="danger"')}</div></div>`).join("");
+  const deletedHistory = state.deleted.history.map(session => `<div class="item row between">
+    <div><strong>${esc(session.name)}</strong><div class="muted">${esc(when(session.date))} · ${totals(session.exercises).count} sets</div></div>
+    <div class="row">${button("restore-history","Restore",idAttr(session.id))}${button("purge-history","Delete permanently",idAttr(session.id)+' class="danger"')}</div></div>`).join("");
+  return heading("Deleted items","Restore a routine or saved workout on this device.") + link("workouts","Back to workouts") +
+    `<section class="panel"><h2>Deleted routines</h2>${deletedRoutines || empty("No deleted routines.")}</section>
+    <section class="panel"><h2>Deleted workout sessions</h2>${deletedHistory || empty("No deleted workout sessions.")}</section>` +
+    (canRestoreLegPreset() ? `<section class="panel"><h2>Original Leg day routine</h2>
+      <p>Bring back the six original exercises with their starting weights and reps.</p>
+      ${button("restore-leg-preset","Restore original Leg day",'class="primary"')}</section>` : "");
 }
 function analytics() {
   const legacyAdvice = legExercises().map(e => {
@@ -165,7 +182,7 @@ function analytics() {
   }).join("");
   return heading("Analytics") + `<div class="grid"><section class="panel"><h2>Personal records</h2><p class="muted">Compare weights on the same machine.</p>${recordList(records(state.history))}</section>
   <section class="panel"><h2>Progression notes</h2>${legacyAdvice || empty("Log a Leg day session to see target comparisons.")}</section></div>
-  <section class="panel"><h2>Workout history</h2>${sortedHistory().map(h=>{
+  <section class="panel"><div class="row between"><h2>Workout history</h2>${link("deleted","Deleted items")}</div>${sortedHistory().map(h=>{
     const t=totals(h.exercises);
     return `<article class="item"><div class="row between"><div><strong>${esc(h.name)}</strong><p class="muted">${esc(when(h.date))} · ${t.count}/${t.slots} sets · ${fmt(t.volume)} kg${h.duration === null ? "" : " · "+clock(Math.floor(h.duration/1000))}</p></div>${button("delete-history","Delete",idAttr(h.id)+' class="danger"')}</div>
     <details><summary>View completed sets</summary>${h.notes ? `<p>${esc(h.notes)}</p>` : ""}${h.exercises.map(e=>`<p><strong>${esc(e.name)}</strong> · ${e.sets.filter(s=>s.done).map(s=>loadLabel(s)+" ("+setTypes[s.type]+(s.rir === null ? "" : ", RIR "+s.rir)+(s.rpe === null ? "" : ", RPE "+s.rpe)+")").join(", ") || "No sets logged"}${e.notes ? " · "+esc(e.notes) : ""}${e.settings ? " · Machine: "+esc(e.settings) : ""}${e.difficulty === null ? "" : " · Difficulty "+e.difficulty+"/5"}</p>`).join("")}</details></article>`;
@@ -183,7 +200,7 @@ function calendar() {
 }
 function settings() {
   return heading("Settings")+`<section class="panel"><h2>Appearance</h2>${select("Theme","theme",state.theme,[["dark","Dark"],["light","Light"]])}</section>
-  <section class="panel"><h2>Backup and restore</h2><p>Workout data stays in this browser. Backups include your saved sessions and unfinished workout. Store backups privately.</p>
+  <section class="panel"><h2>Backup and restore</h2><p>Workout data stays in this browser. Backups include your saved sessions, unfinished workout and Deleted items. Store backups privately.</p>
   <div class="row">${button("export","Export JSON backup",'class="primary"')}${button("import","Restore JSON backup")}</div></section>
   <p class="muted">Version 2.0 · Phase 1</p>`;
 }
@@ -197,21 +214,32 @@ function exercisePicture(reference) {
   return "";
 }
 function library() {
-  return heading("Exercise library","Technogym machine references for Leg day and Chest, Shoulders & Triceps.") +
-    '<div class="grid">' + EXERCISE_CATALOG.map(e => `<article class="panel">
-      <div class="row">${exercisePicture(e)}<h2>${esc(e.name)}</h2></div>
+  const destinations = editor ? [["draft","Open routine draft"]] : [
+    ...(state.active ? [["active","Current workout"]] : []),
+    ...state.routines.map(r => ["routine:" + r.id, r.name]),
+    ["new", "New routine"]
+  ];
+  return heading("Exercise library","Tap a machine to see the exercise and add it to a workout.") +
+    `<div class="panel"><label>Search exercises<input id="library-search" type="search" placeholder="Name, muscle or equipment" autocomplete="off"></label>
+    <p class="muted" id="library-count" role="status">${EXERCISE_CATALOG.length} exercises</p></div>` +
+    '<div class="grid library-list">' + EXERCISE_CATALOG.map(e => `<details class="panel" data-library-search="${esc([e.name,e.muscles,"Technogym",e.equipment].join(" ").toLowerCase())}">
+      <summary class="library-summary">${exercisePicture(e)}<strong>${esc(e.name)}</strong><span class="library-chevron" aria-hidden="true">▸</span></summary>
       <p class="muted">${esc(e.muscles)}</p>
       ${e.targets ? `<p class="muted">${esc(e.targets)}</p>` : ""}
-      <p>${esc(e.cue)}</p></article>`).join("") + "</div>";
+      <p>${esc(e.cue)}</p>
+      <form class="library-add" data-library-exercise="${esc(e.id)}">
+        <label>Add to<select name="destination">${destinations.map(([value,name])=>`<option value="${esc(value)}">${esc(name)}</option>`).join("")}</select></label>
+        <button class="primary">Add exercise</button>
+      </form></details>`).join("") + "</div>";
 }
-const views = {dashboard,workouts,library,calendar,analytics,settings,
+const views = {dashboard,workouts,library,calendar,analytics,settings,deleted:deletedItems,
   recovery:()=>heading("Recovery","Recovery logging arrives in Phase 3."),
   ai:()=>heading("AI analysis","Analysis exports arrive in Phase 3.")};
 function render(focus = false) {
   document.documentElement.dataset.theme = state.theme;
   const activeRoute = route();
   $("nav").querySelectorAll("a").forEach(a => {
-    if (a.hash === "#"+activeRoute) a.setAttribute("aria-current","page");
+    if (a.hash === "#"+(activeRoute === "deleted" ? "workouts" : activeRoute)) a.setAttribute("aria-current","page");
     else a.removeAttribute("aria-current");
   });
   $("content").innerHTML = views[activeRoute]();
@@ -256,7 +284,7 @@ function finish() {
   const prior = records(state.history);
   const improved = [...records([a])].filter(([key,r]) => better(r.set,prior.get(key)?.set));
   state.history.unshift({id:uid(), date:new Date().toISOString(), name:a.name, duration:elapsed(a), notes:a.notes, exercises:a.exercises});
-  if (a.id === "leg-day") {
+  if (a.id === LEG_ROUTINE_ID) {
     // Preserve the original app's carry-forward behavior for the legacy routine.
     const routine = findRoutine(a.id);
     for (const e of routine?.exercises || []) {
@@ -303,6 +331,48 @@ function chosenExercise(key) {
   if (machine) return pushExercise(machine);
   return legExercises().find(e=>e.key === key) || {...blankExercise(),name:"Custom exercise"};
 }
+function addFromLibrary(form) {
+  const key = form.dataset.libraryExercise;
+  if (!EXERCISE_CATALOG.some(exercise => exercise.id === key)) return;
+  const destination = new FormData(form).get("destination");
+  let target;
+  if (destination === "draft") {
+    target = editor;
+  } else if (destination === "active" && !editor) {
+    target = state.active;
+  } else if (destination === "new" && !editor) {
+    editor = { id: uid(), name: "", kind: "Custom", exercises: [] };
+    target = editor;
+  } else if (!editor && typeof destination === "string" && destination.startsWith("routine:")) {
+    const saved = findRoutine(destination.slice("routine:".length));
+    if (!saved) return;
+    if (saved.exercises.length >= 100) return notify("This routine already has 100 exercises.");
+    editor = copy(saved);
+    target = editor;
+  }
+  if (!target) return;
+  if (target.exercises.length >= 100) return notify("This workout already has 100 exercises.");
+  const exercise = chosenExercise(key);
+  target.exercises.push(exercise);
+  if (target === editor) {
+    notify("Added " + exercise.name + " to the draft. Save routine to keep it.");
+  } else {
+    notify(persist() ? "Added " + exercise.name + " to your workout." : "Exercise added for this tab.");
+  }
+  go("workouts");
+}
+function restoreRoutine(id) {
+  const entry = state.deleted.routines.find(item => item.routine.id === id);
+  if (!entry || findRoutine(id)) return;
+  if (state.routines.length >= 500) return notify("Remove a routine before restoring another.");
+  const plans = entry.plans.filter(plan => !state.plans.some(saved => saved.id === plan.id));
+  if (state.plans.length + plans.length > 5000) return notify("Remove some planned dates before restoring this routine.");
+  state.routines.push(entry.routine);
+  state.plans.push(...plans);
+  state.deleted.routines.splice(state.deleted.routines.indexOf(entry),1);
+  notify(persist() ? "Routine restored." : "Routine restored for this tab.");
+  render();
+}
 function activeSummary() {
   const t=totals(state.active.exercises);
   const metrics=$("content").querySelectorAll(".metrics strong");
@@ -311,6 +381,18 @@ function activeSummary() {
   metrics[1].textContent=fmt(t.volume)+" kg";
   document.querySelector('[data-action="finish"]').disabled = !t.count;
 }
+$("content").addEventListener("input", event => {
+  if (event.target.id !== "library-search") return;
+  const words = event.target.value.toLowerCase().trim().split(/\s+/);
+  const phrase = words.join(" ");
+  const cards = [...$("content").querySelectorAll("[data-library-search]")];
+  const exactMatches = cards.filter(card => card.dataset.librarySearch.includes(phrase));
+  const visible = new Set(exactMatches.length ? exactMatches :
+    cards.filter(card => words.every(word => card.dataset.librarySearch.includes(word))));
+  for (const card of cards) card.hidden = !visible.has(card);
+  const matches = visible.size;
+  $("library-count").textContent = matches ? matches + (matches === 1 ? " exercise" : " exercises") : "No matching exercises.";
+});
 $("content").addEventListener("change", event=>{
   const target=event.target, field=target.dataset.field;
   if (!field) return;
@@ -352,6 +434,7 @@ $("content").addEventListener("change", event=>{
 });
 $("content").addEventListener("submit", event=>{
   event.preventDefault();
+  if (event.target.dataset.libraryExercise) return addFromLibrary(event.target);
   if (event.target.id !== "plan-form") return;
   const fields=new FormData(event.target);
   const date=fields.get("day"), routineId=fields.get("routine");
@@ -411,15 +494,41 @@ document.addEventListener("click", event=>{
       if (state.routines.length >= 500) return;
       editor={...copy(routine),id:uid(),name:(routine.name.slice(0,193)+" (copy)")}; break;
     case "delete-routine":
-      if (!confirm("Delete this routine and its scheduled dates?")) return;
+      if (!routine || !confirm("Move this routine and its scheduled dates to Deleted items?")) return;
+      state.deleted.routines.unshift({routine, plans:state.plans.filter(p=>p.routineId===id)});
       state.routines=state.routines.filter(r=>r.id!==id);
       state.plans=state.plans.filter(p=>p.routineId!==id);
-      persist(); break;
+      notify(persist() ? "Routine moved to Deleted items." : "Routine moved for this tab."); break;
+    case "restore-routine": return restoreRoutine(id);
+    case "restore-leg-preset":
+      if (!canRestoreLegPreset()) return;
+      if (state.routines.length >= 500) return notify("Remove a routine before restoring another.");
+      state.routines.push(legRoutine());
+      notify(persist() ? "Original Leg day restored." : "Leg day restored for this tab.");
+      return go("workouts");
+    case "purge-routine":
+      if (!confirm("Permanently delete this routine and its scheduled dates?")) return;
+      state.deleted.routines=state.deleted.routines.filter(item=>item.routine.id!==id);
+      notify(persist() ? "Routine permanently deleted." : "Routine removed for this tab."); break;
     case "delete-plan": state.plans=state.plans.filter(p=>p.id!==id); persist(); break;
-    case "delete-history":
-      if (!confirm("Delete this saved session?")) return;
-      state.history=state.history.filter(h=>h.id!==id);
-      persist(); break;
+    case "delete-history": {
+      const index = state.history.findIndex(h=>h.id===id);
+      if (index < 0 || !confirm("Move this saved session to Deleted items?")) return;
+      state.deleted.history.unshift(...state.history.splice(index,1));
+      notify(persist() ? "Session moved to Deleted items." : "Session moved for this tab."); break;
+    }
+    case "restore-history": {
+      const index = state.deleted.history.findIndex(h=>h.id===id);
+      if (index < 0) return;
+      state.history.push(...state.deleted.history.splice(index,1));
+      notify(persist() ? "Session restored." : "Session restored for this tab."); break;
+    }
+    case "purge-history": {
+      const index = state.deleted.history.findIndex(h=>h.id===id);
+      if (index < 0 || !confirm("Permanently delete this saved session?")) return;
+      state.deleted.history.splice(index,1);
+      notify(persist() ? "Session permanently deleted." : "Session removed for this tab."); break;
+    }
     case "timer-start": return startTimer(90,"Manual");
     case "timer-stop": return startTimer(0,"");
     case "timer-plus":
