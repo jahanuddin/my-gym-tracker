@@ -5,7 +5,7 @@ const KEY = "my-gym-tracker-v2";
 const copy = value => JSON.parse(JSON.stringify(value));
 const uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
 const setTypes = { working: "Working", warmup: "Warm-up", superset: "Superset", drop: "Drop set" };
-const groups = ["Quadriceps", "Glutes", "Hamstrings", "Adductors", "Calves", "Chest", "Back", "Shoulders", "Arms", "Core", "Cardio"];
+const groups = ["Quadriceps", "Glutes", "Hamstrings", "Adductors", "Calves", "Chest", "Back", "Shoulders", "Triceps", "Arms", "Core", "Cardio"];
 const legacyGroups = ["Quadriceps, Glutes", "Quadriceps", "Hamstrings", "Adductors", "Glutes", "Calves"];
 const setRow = (weight = 0, reps = 10) => ({ type: "working", weight, reps, rest: null, minutes: null, rir: null, rpe: null, done: false });
 const blankExercise = () => ({
@@ -24,11 +24,31 @@ function legExercises(sets) {
   }));
 }
 
-function freshState() {
+function pushExercise(machine) {
   return {
+    ...blankExercise(), key: machine.id, name: machine.name, muscle: machine.muscles,
+    equipment: "Technogym · " + machine.equipment, rest: machine.rest,
+    sets: machine.sets.map(([weight, reps]) => setRow(weight, reps))
+  };
+}
+
+const PUSH_ROUTINE_ID = "chest-shoulders-triceps";
+function withPushRoutine(saved) {
+  if (saved.pushRoutineAdded) return saved;
+  const hasRoutine = saved.routines.some(routine => routine.id === PUSH_ROUTINE_ID);
+  if (!hasRoutine && saved.routines.length >= 500) return saved;
+  const routines = hasRoutine ? saved.routines : [...saved.routines, {
+    id: PUSH_ROUTINE_ID, name: "Chest, Shoulders & Triceps", kind: "Upper body",
+    exercises: PUSH_MACHINES.map(pushExercise)
+  }];
+  return { ...saved, routines, pushRoutineAdded: true };
+}
+
+function freshState() {
+  return withPushRoutine({
     version: 2, theme: "dark", routines: [{ id: "leg-day", name: "Leg day", kind: "Lower body", exercises: legExercises() }],
     history: [], plans: [], active: null, timer: { deadline: 0, name: "" }
-  };
+  });
 }
 const between = (v, min, max) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
 const whole = (v, min, max) => Number.isInteger(v) && between(v, min, max);
@@ -74,6 +94,7 @@ const validRoutine = r => r && id(r.id) && text(r.name) && r.name.trim() && text
 function readState(raw) {
   if (raw?.version === undefined || raw.version === 1) return migrate(raw);
   if (raw.version !== 2 || !["dark", "light"].includes(raw.theme) ||
+      (raw.pushRoutineAdded !== undefined && typeof raw.pushRoutineAdded !== "boolean") ||
       !list(raw.routines, validRoutine, 500) ||
       new Set(raw.routines.map(r => r.id)).size !== raw.routines.length ||
       !list(raw.history, h => h && id(h.id) && date(h.date) && text(h.name) && text(h.notes, 2000) &&
@@ -84,7 +105,7 @@ function readState(raw) {
       !between(raw.timer?.deadline, 0, 8640000000000000) || !text(raw.timer.name)) {
     throw new Error("Invalid version 2 backup");
   }
-  return raw;
+  return withPushRoutine(raw);
 }
 
 function totals(exercises) {
