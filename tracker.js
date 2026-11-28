@@ -116,7 +116,7 @@ function comparison(previous, current, index) {
 }
 function targetPreview(exercise) {
   const range = parseRepRange(exercise.repRange);
-  const suggestion = nextTarget(exercise,state.history);
+  const suggestion = workoutTarget(exercise);
   return (range ? `<p class="muted">Working rep range · ${range.join("–")}</p>` : "") +
     (suggestion ? `<div class="target"><strong>Next-session target${suggestion.index === undefined ? "" : " · Set " + (suggestion.index+1)}</strong>
       <p class="muted">${esc(suggestion.label)}</p>${suggestion.updates ? button("use-target",suggestion.action) :
@@ -283,11 +283,12 @@ function settings() {
   return heading("Settings")+`<section class="panel"><h2>Appearance</h2>${select("Theme","theme",state.theme,[["dark","Dark"],["light","Light"]])}</section>
   ${restSettings(true)}
   <section class="panel"><h2>Training data</h2><div class="row">${link("gyms","Gym profiles")}${link("apple","Apple workouts")}</div></section>
-  <section class="panel"><h2>Backup and restore</h2><p>Workout data stays in this browser. Backups include your saved sessions, unfinished workout, Deleted items and any imported Apple workouts. Store backups privately.</p>
+  <section class="panel"><h2>Backup and restore</h2><p>Backups include your saved sessions, unfinished workout and Deleted items. Store backups privately.</p>
+  <label class="backup-option"><input type="checkbox" id="include-private-backup">Include recovery check-ins and imported Apple workouts</label>
   <div class="row">${button("export","Export JSON backup",'class="primary"')}${button("import","Restore JSON backup")}</div></section>
   <section class="panel"><h2>Install on iPhone</h2><p>In Safari, open Share and choose Add to Home Screen. Open the tracker online once from the Home Screen to prepare offline use.</p>
   <p class="muted">On a new installation, restore a private JSON backup if your history is missing.</p></section>
-  <p class="muted">Version 2.2</p>`;
+  <p class="muted">Version 2.3</p>`;
 }
 function restSettings(showSound = false) {
   const { duration, sound } = state.timerPreferences;
@@ -335,7 +336,7 @@ function library() {
       </form></details>`).join("") + "</div>";
 }
 const views = {dashboard,workouts,stats,program,gyms:gymProfiles,muscles:muscleMap,apple:appleWorkouts,library,calendar,analytics,settings,deleted:deletedItems,
-  recovery:()=>heading("Recovery") + `<section class="panel"><h2>Apple workout records</h2><p>Import workout summaries to compare them with gym sessions.</p>${link("apple","Open Apple workouts")}</section>`,
+  recovery:recoveryDashboard,
   ai:()=>heading("AI analysis","Analysis exports arrive in Phase 3.")};
 function render(focus = false) {
   document.documentElement.dataset.theme = state.theme;
@@ -617,6 +618,15 @@ $("content").addEventListener("change", event=>{
   const target=event.target, field=target.dataset.field;
   if (!field) return;
   if (field === "theme") { state.theme=target.value; persist(); render(); return; }
+  if (field === "recovery-day") return chooseRecoveryDay(target.value);
+  if (field.startsWith("recovery-")) {
+    if (field === "recovery-metric" && recoveryField(target.value)) recoveryView.metric=target.value;
+    if (field === "recovery-range" && statRanges.some(([key])=>key===target.value)) recoveryView.range=target.value;
+    if (field === "recovery-exercise") recoveryView.exercise=target.value;
+    $("recovery-insights").innerHTML=recoveryInsights();
+    $("recovery-insights").querySelector('[data-field="'+field+'"]').focus();
+    return;
+  }
   if (field === "gym-select") {
     state.coach.gymId = gymNamed(target.value)?.id ?? null;
     gymEditor = null;
@@ -711,6 +721,7 @@ $("content").addEventListener("change", event=>{
 });
 $("content").addEventListener("submit", event=>{
   event.preventDefault();
+  if (event.target.id === "recovery-form") return saveRecovery(event.target);
   if (event.target.id === "program-form") return saveProgram(event.target);
   if (event.target.id === "gym-form") return saveGym(event.target);
   if (event.target.matches(".plate-form")) return calculatePlates(event.target);
@@ -726,7 +737,12 @@ $("content").addEventListener("submit", event=>{
   render();
 });
 function exportBackup() {
-  const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});
+  const coach = {...state.coach};
+  if (!$("include-private-backup")?.checked) {
+    delete coach.recovery;
+    delete coach.imports;
+  }
+  const blob=new Blob([JSON.stringify({...state,coach},null,2)],{type:"application/json"});
   const url=URL.createObjectURL(blob);
   const a=document.createElement("a");
   a.href=url;
@@ -741,8 +757,13 @@ $("backup-file").addEventListener("change", async event=>{
   if (!file) return;
   try {
     if (file.size > 25 * 1024 * 1024) throw new Error("Backup is too large.");
-    const next=readState(JSON.parse(await file.text()));
-    if (!confirm("Replace current routines, workouts and history with this backup?")) return;
+    const raw=JSON.parse(await file.text());
+    const next=readState(raw);
+    const includesPrivate = raw.coach?.recovery !== undefined || raw.coach?.imports !== undefined;
+    if (!confirm("Replace current routines, workouts and history with this backup?" +
+      (includesPrivate ? " Apple workouts or recovery check-ins in the file replace that data on this device." : ""))) return;
+    if (raw.coach?.recovery === undefined) next.coach.recovery=state.coach.recovery;
+    if (raw.coach?.imports === undefined) next.coach.imports=state.coach.imports;
     const previous=state;
     state=next;
     if (!persist({restore:true})) { state=previous; return; }
@@ -765,6 +786,20 @@ document.addEventListener("click", event=>{
   const row=Number(b.closest("[data-set]")?.dataset.set);
   switch (action) {
     case "start": return start(routine);
+    case "recovery-edit":
+      chooseRecoveryDay(id);
+      $("recovery-form").scrollIntoView({block:"start"});
+      return;
+    case "recovery-delete":
+      if (!confirm("Delete this recovery check-in?")) return;
+      state.coach.recovery=state.coach.recovery.filter(entry=>entry.day!==id);
+      notify(persist() ? "Recovery check-in deleted." : "Recovery check-in removed for this tab.");
+      break;
+    case "recovery-clear":
+      if (!confirm("Delete all recovery check-ins on this device?")) return;
+      state.coach.recovery=[];
+      notify(persist() ? "Recovery check-ins deleted." : "Recovery check-ins removed for this tab.");
+      break;
     case "program-start":
       if (a) return go("workouts");
       return start(nextProgram()?.routine,{fromProgram:true});
@@ -799,7 +834,7 @@ document.addEventListener("click", event=>{
       statSelection.side="all";
       return go("stats");
     case "use-target": {
-      const target = nextTarget(exercise,state.history);
+      const target = workoutTarget(exercise);
       if (!target?.updates && target?.weight === undefined) return;
       for (const update of target.updates ?? [target]) {
         const set = exercise.sets[update.index];

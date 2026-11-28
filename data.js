@@ -131,7 +131,7 @@ function readState(raw) {
   }
   return withPresets({
     ...raw, deleted: raw.deleted ?? emptyDeleted(), timer: { ...emptyTimer(), ...raw.timer },
-    timerPreferences: raw.timerPreferences ?? defaultTimerPreferences(), coach:raw.coach ?? emptyCoach()
+    timerPreferences: raw.timerPreferences ?? defaultTimerPreferences(), coach:{...emptyCoach(),...raw.coach}
   });
 }
 
