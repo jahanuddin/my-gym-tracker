@@ -27,11 +27,15 @@
     <div id="message" role="status" class="notice"></div>
     <main id="content" tabindex="-1"></main>
   </div>
-  <aside id="timer" aria-label="Rest timer">
-    <div><span id="timer-label" class="muted">Rest timer</span><strong id="clock">00:00</strong></div>
-    <button data-action="timer-start">Start 90s</button>
-    <button data-action="timer-plus">+15s</button>
-    <button data-action="timer-stop">Stop</button>
+  <aside id="timer" aria-label="Workout and rest timers">
+    <div>
+      <span id="timer-label" class="muted">Rest timer</span>
+      <strong id="clock">00:00</strong>
+      <span id="rest-status" role="status" class="muted"></span>
+    </div>
+    <button data-action="timer-start" aria-label="Start 90-second rest">Rest 90s</button>
+    <button data-action="timer-plus" aria-label="Add 15 seconds to rest">+15s</button>
+    <button data-action="timer-stop" aria-label="Stop rest">Stop</button>
   </aside>
   <input type="file" id="backup-file" accept=".json,application/json" hidden>
 </body>
