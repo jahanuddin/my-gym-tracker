@@ -28,6 +28,8 @@ textarea{min-height:68px;resize:vertical}details{margin:8px 0}summary{cursor:poi
 .set .row{margin:5px 0}.set details .fields{grid-template-columns:repeat(4,minmax(0,1fr))}
 .item{border-top:1px solid var(--line);padding:9px 0}.item:last-child{padding-bottom:0}
 #timer{position:fixed;z-index:1;inset:auto 0 0;justify-content:center;gap:6px;background:var(--bg);border-top:1px solid var(--line);padding:8px max(12px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
-#timer>div{width:min(30vw,170px);line-height:1.2}#timer-label{font-size:.72rem;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#timer>div{flex:1 1 0;min-width:0;max-width:170px;line-height:1.2}
+#timer button{flex:none}
+#timer-label,#rest-status{font-size:.72rem;display:block}
 @media(max-width:490px){.metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.metrics .panel{padding:9px}.metrics strong{font-size:1.12rem}.metrics small{font-size:.72rem}.set details .fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 progress{display:block;width:100%;margin:12px 0;accent-color:var(--accent)}

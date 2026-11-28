@@ -206,12 +206,20 @@ function render(focus = false) {
   tickClock();
 }
 function tickClock() {
-  const seconds = Math.max(0,Math.ceil((state.timer.deadline-Date.now())/1000));
-  $("clock").textContent = clock(seconds);
-  $("timer-label").textContent = seconds ? state.timer.name+" · rest" : state.timer.deadline ? "Rest complete" : "Rest timer";
-  document.querySelector('[data-action="timer-plus"]').disabled = seconds === 0;
+  const now = Date.now();
+  const restSeconds = Math.max(0, Math.ceil((state.timer.deadline - now) / 1000));
+  const workoutTime = state.active ? clock(Math.floor(elapsed(state.active, now) / 1000)) : null;
+  const showWorkout = restSeconds === 0 && workoutTime !== null;
+  $("clock").textContent = showWorkout ? workoutTime : clock(restSeconds);
+  $("timer-label").textContent = showWorkout
+    ? (state.active.runningSince === null ? "Workout paused" : "Workout time")
+    : "Rest timer";
+  const restStatus = $("rest-status");
+  const status = restSeconds === 0 && state.timer.deadline ? "Rest complete" : "";
+  if (restStatus.textContent !== status) restStatus.textContent = status;
+  document.querySelector('[data-action="timer-plus"]').disabled = restSeconds === 0;
   document.querySelector('[data-action="timer-stop"]').disabled = !state.timer.deadline;
-  if ($("duration") && state.active) $("duration").textContent = clock(Math.floor(elapsed(state.active)/1000));
+  if ($("duration") && workoutTime !== null) $("duration").textContent = workoutTime;
 }
 function startTimer(seconds,name) {
   state.timer = {deadline: seconds ? Date.now()+seconds*1000 : 0,name};
