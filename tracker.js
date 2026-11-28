@@ -1,0 +1,480 @@
+"use strict";
+
+const $ = id => document.getElementById(id);
+const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
+const when = value => new Date(value).toLocaleDateString(undefined, { year:"numeric", month:"short", day:"numeric" });
+const loadLabel = s => s.minutes === null ? fmt(s.weight) + " kg × " + s.reps : fmt(s.minutes) + " min";
+const clock = seconds => [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, "0")).join(":");
+const routes = {dashboard:"Dashboard",workouts:"Workouts",library:"Exercise library",calendar:"Calendar",analytics:"Analytics",recovery:"Recovery",ai:"AI analysis",settings:"Settings"};
+const kinds = ["Lower body","Upper body","Full body","Cardio","Custom"];
+let state = freshState();
+let storageBlocked = false;
+let storedSnapshot = null;
+let storageReady = false;
+let editor = null;
+
+function warn(message) {
+  $("warning").textContent = message;
+  $("warning").hidden = !message;
+  $("storage").textContent = message ? "Check storage" : "On this device";
+}
+function notify(message) { $("message").textContent = message; }
+function load() {
+  try {
+    storedSnapshot = localStorage.getItem(KEY);
+    storageReady = true;
+    const saved = storedSnapshot ?? localStorage.getItem(LEGACY_KEY);
+    if (saved !== null) state = readState(JSON.parse(saved));
+  } catch {
+    storageBlocked = storageReady;
+    warn("Saved data could not be loaded. Existing storage is protected. You can restore a valid backup in Settings.");
+  }
+}
+function persist({ restore = false } = {}) {
+  if (storageBlocked && !restore) return false;
+  try {
+    if (storageReady && localStorage.getItem(KEY) !== storedSnapshot) {
+      warn("Another tab changed the saved data. Export this tab’s work before reloading.");
+      return false;
+    }
+    const next = JSON.stringify(state);
+    localStorage.setItem(KEY, next);
+    storedSnapshot = next;
+    storageReady = true;
+    storageBlocked = false;
+    warn("");
+    return true;
+  } catch {
+    warn("Changes could not be saved on this device. Keep this page open and export a backup in Settings.");
+    return false;
+  }
+}
+
+const button = (action, label, opts = "") => `<button type="button" data-action="${action}" ${opts}>${label}</button>`;
+const link = (route, label) => `<a href="#${route}">${label}</a>`;
+const heading = (title, description = "") => `<h1>${esc(title)}</h1>${description ? `<p class="muted">${esc(description)}</p>` : ""}`;
+const empty = message => `<p class="muted">${esc(message)}</p>`;
+const metric = (n,label) => `<div class="panel"><strong>${esc(n)}</strong><small>${esc(label)}</small></div>`;
+const idAttr = id => `data-id="${esc(id)}"`;
+const sortedHistory = () => [...state.history].sort((a,b) => Date.parse(b.date) - Date.parse(a.date));
+const findRoutine = id => state.routines.find(r => r.id === id);
+const preferred = () => findRoutine("leg-day") || state.routines[0];
+const route = () => Object.keys(routes).includes(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard";
+function go(next) {
+  if (location.hash === "#" + next) render();
+  else location.hash = next;
+}
+function planName(plan) { return esc(findRoutine(plan.routineId)?.name || "Routine removed"); }
+function dashboard() {
+  const today = localDay();
+  const monday = new Date();
+  monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
+  const week = sortedHistory().filter(h => localDay(new Date(h.date)) >= localDay(monday) && localDay(new Date(h.date)) <= today);
+  const muscles = new Set(week.flatMap(h => h.exercises.filter(e => e.sets.some(s => s.done && s.type !== "warmup"))
+    .flatMap(e => e.muscle.split(",").map(m => m.trim()).filter(Boolean))));
+  const upcoming = state.plans.filter(p => p.day >= today && findRoutine(p.routineId)).sort((a,b) => a.day.localeCompare(b.day));
+  const todayPlan = upcoming.find(p => p.day === today);
+  const routine = todayPlan ? findRoutine(todayPlan.routineId) : preferred();
+  const best = records(state.history);
+  const days = new Set(week.map(h => localDay(new Date(h.date))));
+  return heading("Dashboard") + `<section class="panel feature"><p class="muted">Today’s workout · ${esc(when(new Date()))}</p>
+    <h2>${esc(state.active?.name || routine?.name || "No routine yet")}</h2>
+    <p class="muted">${state.active ? "Unfinished workout saved on this device." : todayPlan ? "Planned for today" : routine ? "Ready to start" : "Create a routine in Workouts."}</p>
+    ${state.active ? button("continue","Continue unfinished workout",'class="primary"') : routine ? button("start","Quick-start workout",idAttr(routine.id)+' class="primary"') : link("workouts","Open workouts")}
+    </section><div class="metrics">${metric(week.length,"Workouts this week")}${metric(fmt(state.history.reduce((v,h) => v + totals(h.exercises).volume,0))+" kg","All-time volume")}${metric(best.size,"Exercise records")}</div>
+    <div class="grid"><section class="panel"><h2>Weekly training</h2><p>${days.size} of 7 days trained</p><p class="muted">${esc([...muscles].join(" · ") || "No muscle groups logged this week.")}</p></section>
+    <section class="panel"><h2>Upcoming workouts</h2>${upcoming.slice(0,4).map(p => `<p>${planName(p)} <small>${esc(p.day)}</small></p>`).join("") || empty("Nothing planned yet.")}${link("calendar","Open calendar")}</section>
+    <section class="panel"><h2>Recent activity</h2>${sortedHistory().slice(0,4).map(h => `<p>${esc(h.name)} <small>${esc(when(h.date))}</small></p>`).join("") || empty("No sessions saved yet.")}${link("analytics","View workout history")}</section>
+    <section class="panel"><h2>Personal records</h2>${recordList(best,4)}</section></div>`;
+}
+function recordList(best, limit = Infinity) {
+  return [...best.values()].slice(0,limit).map(r => `<div class="item row between"><span>${esc(r.name)}</span><strong>${loadLabel(r.set)}</strong></div>`).join("") || empty("Complete a weighted working set to log a record.");
+}
+function input(label, field, value, attrs = "") {
+  return `<label>${label}<input data-field="${field}" value="${esc(value)}" ${attrs}></label>`;
+}
+function numeric(label, field, value, min, max, step = 1, hint = "") {
+  return input(label,field,value,`type="number" min="${min}" max="${max}" step="${step}" inputmode="${step === 1 ? "numeric" : "decimal"}" ${hint}`);
+}
+function select(label, field, value, options) {
+  return `<label>${label}<select data-field="${field}">${options.map(([key,name]) => `<option value="${esc(key)}" ${key === value ? "selected" : ""}>${esc(name)}</option>`).join("")}</select></label>`;
+}
+function area(label,field,value) {
+  return `<label>${label}<textarea data-field="${field}" maxlength="2000">${esc(value)}</textarea></label>`;
+}
+function comparison(previous, index) {
+  const s = previous?.exercise.sets[index];
+  return s?.done ? `<small>Previous ${loadLabel(s)}</small>` : "";
+}
+function exerciseCard(e,i,mode,length) {
+  const building = mode === "edit";
+  const original = PLAN.find(p => p.id === e.key);
+  const previous = building ? null : latestExercise(state.history,e.key);
+  const editIdentity = building || (!original && !e.sets.some(s => s.done));
+  return `<article class="panel" data-exercise="${i}"><div class="row">
+    ${original ? `<img class="exercise-photo" src="${original.photo}" alt="${esc(original.name)} machine reference">` : ""}
+    <div><h3>${esc(e.name || "New exercise")}</h3><small>${esc([e.muscle,e.equipment].filter(Boolean).join(" · "))}</small></div>
+    ${!building ? button("exercise-rest","Rest") : ""}</div>
+    ${original ? `<p class="muted">${esc(original.cue)}</p>${original.warm ? `<p class="muted">Suggested warm-up · ${esc(original.warm)}</p>` : ""}` : ""}
+    ${previous ? `<p class="muted">Last logged ${esc(when(previous.date))}</p>` : ""}
+    <details ${building && !e.name ? "open" : ""}><summary>Exercise details</summary>
+    <div class="fields">
+    ${editIdentity ? input("Exercise name","name",e.name,'maxlength="200" required')+input("Muscle groups (comma-separated)","muscle",e.muscle,'maxlength="200" list="muscles"')+input("Equipment or machine model","equipment",e.equipment,'maxlength="200"') : ""}
+    ${numeric("Default rest (s)","rest",e.rest,0,3600)}${numeric("Difficulty (1–5)","difficulty",e.difficulty,1,5)}
+    ${input("Machine settings","settings",e.settings,'maxlength="200"')}${input("Superset group","superset",e.superset,'maxlength="40"')}
+    </div>${area("Exercise notes","notes",e.notes)}
+    ${select("Substitute exercise","substitution","",[["","Choose an exercise"],...PLAN.filter(p => p.id !== e.key).map(p => [p.id,p.name]),["custom","Custom exercise"]])}</details>
+    ${e.sets.map((s,j) => `<div class="set" data-set="${j}"><div class="row between"><strong>Set ${j+1}</strong>${comparison(previous,j)}
+      ${building ? button("remove-set","Remove set",e.sets.length === 1 ? "disabled" : "") : button("tick",s.done ? "✓ Done" : "Mark done",`aria-pressed="${s.done}" aria-label="Set ${j+1} ${s.done ? "done" : "complete"}"`)}</div>
+      <div class="fields">${numeric("Weight (kg)","weight",s.weight,0,1000,"any")}${numeric("Reps","reps",s.reps,1,200)}
+      ${select("Set type","type",s.type,Object.entries(setTypes))}</div>
+      <details><summary>Set details</summary><div class="fields">${numeric("Rest (s)","rest",s.rest,0,3600)}${numeric("RIR","rir",s.rir,0,10)}${numeric("RPE","rpe",s.rpe,1,10,"any")}${numeric("Cardio time (min)","minutes",s.minutes,0.1,1440,"any")}</div>${!building ? button("remove-set","Remove set",e.sets.length === 1 ? "disabled" : "") : ""}</details></div>`).join("")}
+    <div class="row">${button("add-set","Add set",e.sets.length >= 100 ? "disabled" : "")}
+    ${button("move-up","Move up",i === 0 ? "disabled" : "")}${button("move-down","Move down",i === length-1 ? "disabled" : "")}
+    ${button("remove-exercise","Remove exercise",length === 1 ? "disabled" : "")}</div></article>`;
+}
+function addExercise() {
+  return `<div class="panel">${select("Add exercise","addExercise","",[["","Choose an exercise"],...PLAN.map(e=>[e.id,e.name]),["custom","Custom exercise"]])}
+    <datalist id="muscles">${groups.map(m=>`<option value="${esc(m)}"></option>`).join("")}</datalist></div>`;
+}
+function workouts() {
+  if (editor) return heading("Workout builder") + `<div class="panel fields">${input("Routine name","name",editor.name,'maxlength="200" required')}${select("Workout type","kind",editor.kind,kinds.map(k=>[k,k]))}</div>
+    ${editor.exercises.map((e,i)=>exerciseCard(e,i,"edit",editor.exercises.length)).join("")}${addExercise()}
+    <div class="row">${button("save-routine","Save routine",'class="primary"')}${button("cancel-editor","Cancel")}</div>`;
+  if (state.active) {
+    const a = state.active, t = totals(a.exercises);
+    return heading(a.name) + `<div class="metrics">${metric(t.count+"/"+t.slots,"Sets completed")}${metric(fmt(t.volume)+" kg","Session volume")}<div class="panel"><strong id="duration"></strong><small>Workout time</small></div></div>
+    <progress id="set-progress" aria-label="Sets completed" value="${t.count}" max="${t.slots}"></progress>
+    <div class="panel row">${button("pause",a.runningSince === null ? "Resume workout" : "Pause workout")}
+    ${button("reuse","Use last session’s weights")}${button("reset","Reset workout")}${button("discard","Discard workout",'class="danger"')}</div>
+    ${a.exercises.map((e,i)=>exerciseCard(e,i,"active",a.exercises.length)).join("")}${addExercise()}
+    <div class="panel">${area("Session notes","notes",a.notes)}${button("finish","Save session",`class="primary" ${t.count === 0 ? "disabled" : ""}`)}</div>`;
+  }
+  return heading("Workouts","Build a routine or start a saved workout.")+
+    button("new","Create routine",'class="primary"')+
+    state.routines.map(r=>`<section class="panel"><h2>${esc(r.name)}</h2><p class="muted">${esc(r.kind)} · ${r.exercises.length} exercises</p><div class="row">
+    ${button("start","Start",idAttr(r.id)+' class="primary"')}${button("edit","Edit",idAttr(r.id))}${button("duplicate","Duplicate",idAttr(r.id))}${button("delete-routine","Delete",idAttr(r.id)+' class="danger"')}</div></section>`).join("");
+}
+function analytics() {
+  const legacyAdvice = legExercises().map(e => {
+    const previous = latestExercise(state.history,e.key);
+    if (!previous) return "";
+    const met = e.sets.every((s,i) => previous.exercise.sets[i]?.done && previous.exercise.sets[i].reps >= s.reps);
+    return `<p><strong>${esc(e.name)}</strong> · ${met ? "Targets met. If recovered, consider an extra rep or the smallest available increment." : "Repeat a manageable load until the target reps are comfortable."}</p>`;
+  }).join("");
+  return heading("Analytics") + `<div class="grid"><section class="panel"><h2>Personal records</h2><p class="muted">Compare weights on the same machine.</p>${recordList(records(state.history))}</section>
+  <section class="panel"><h2>Progression notes</h2>${legacyAdvice || empty("Log a Leg day session to see target comparisons.")}</section></div>
+  <section class="panel"><h2>Workout history</h2>${sortedHistory().map(h=>{
+    const t=totals(h.exercises);
+    return `<article class="item"><div class="row between"><div><strong>${esc(h.name)}</strong><p class="muted">${esc(when(h.date))} · ${t.count}/${t.slots} sets · ${fmt(t.volume)} kg${h.duration === null ? "" : " · "+clock(Math.floor(h.duration/1000))}</p></div>${button("delete-history","Delete",idAttr(h.id)+' class="danger"')}</div>
+    <details><summary>View completed sets</summary>${h.notes ? `<p>${esc(h.notes)}</p>` : ""}${h.exercises.map(e=>`<p><strong>${esc(e.name)}</strong> · ${e.sets.filter(s=>s.done).map(s=>loadLabel(s)+" ("+setTypes[s.type]+(s.rir === null ? "" : ", RIR "+s.rir)+(s.rpe === null ? "" : ", RPE "+s.rpe)+")").join(", ") || "No sets logged"}${e.notes ? " · "+esc(e.notes) : ""}${e.settings ? " · Machine: "+esc(e.settings) : ""}${e.difficulty === null ? "" : " · Difficulty "+e.difficulty+"/5"}</p>`).join("")}</details></article>`;
+  }).join("") || empty("No sessions saved yet.")}</section>`;
+}
+function calendar() {
+  return heading("Calendar","Plan a routine for a future date.") +
+    `<section class="panel"><h2>Schedule a workout</h2>${state.routines.length ? `<form id="plan-form"><div class="fields">
+    <label>Date<input type="date" name="day" value="${localDay()}" min="${localDay()}" required></label>
+    <label>Routine<select name="routine">${state.routines.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join("")}</select></label></div>
+    <button class="primary">Add to calendar</button></form>` : empty("Create a routine first.")}</section>
+    <section class="panel"><h2>Planned workouts</h2>${[...state.plans].sort((a,b)=>a.day.localeCompare(b.day)).map(p=>
+      `<div class="item row between"><span>${planName(p)} · ${esc(p.day)}</span>${button("delete-plan","Remove plan",idAttr(p.id))}</div>`
+    ).join("") || empty("Nothing planned yet.")}</section>`;
+}
+function settings() {
+  return heading("Settings")+`<section class="panel"><h2>Appearance</h2>${select("Theme","theme",state.theme,[["dark","Dark"],["light","Light"]])}</section>
+  <section class="panel"><h2>Backup and restore</h2><p>Workout data stays in this browser. Backups include your saved sessions and unfinished workout. Store backups privately.</p>
+  <div class="row">${button("export","Export JSON backup",'class="primary"')}${button("import","Restore JSON backup")}</div></section>
+  <p class="muted">Version 2.0 · Phase 1</p>`;
+}
+function library() {
+  return heading("Exercise library","Original Technogym leg routine references.")+
+    '<div class="grid">'+PLAN.map(e=>`<article class="panel"><div class="row"><img class="exercise-photo" src="${e.photo}" alt="${esc(e.name)} machine reference"><h2>${esc(e.name)}</h2></div><p class="muted">${esc(e.muscles)}</p><p>${esc(e.cue)}</p></article>`).join("")+"</div>";
+}
+const views = {dashboard,workouts,library,calendar,analytics,settings,
+  recovery:()=>heading("Recovery","Recovery logging arrives in Phase 3."),
+  ai:()=>heading("AI analysis","Analysis exports arrive in Phase 3.")};
+function render(focus = false) {
+  document.documentElement.dataset.theme = state.theme;
+  const activeRoute = route();
+  $("nav").querySelectorAll("a").forEach(a => {
+    if (a.hash === "#"+activeRoute) a.setAttribute("aria-current","page");
+    else a.removeAttribute("aria-current");
+  });
+  $("content").innerHTML = views[activeRoute]();
+  if (focus) $("content").focus();
+  tickClock();
+}
+function tickClock() {
+  const seconds = Math.max(0,Math.ceil((state.timer.deadline-Date.now())/1000));
+  $("clock").textContent = clock(seconds);
+  $("timer-label").textContent = seconds ? state.timer.name+" · rest" : state.timer.deadline ? "Rest complete" : "Rest timer";
+  document.querySelector('[data-action="timer-plus"]').disabled = seconds === 0;
+  document.querySelector('[data-action="timer-stop"]').disabled = !state.timer.deadline;
+  if ($("duration") && state.active) $("duration").textContent = clock(Math.floor(elapsed(state.active)/1000));
+}
+function startTimer(seconds,name) {
+  state.timer = {deadline: seconds ? Date.now()+seconds*1000 : 0,name};
+  persist();
+  tickClock();
+}
+function start(routine) {
+  if (!routine) return;
+  if (editor && !confirm("Discard unsaved changes to this routine?")) return;
+  editor = null;
+  if (!state.active) {
+    state.active = {...copy(routine),notes:"",elapsed:0,runningSince:Date.now()};
+    state.active.exercises.forEach(e => e.sets.forEach(s => { s.done = false; }));
+    persist();
+  }
+  go("workouts");
+}
+function finish() {
+  const a=state.active, t=totals(a.exercises);
+  if (!t.count || (t.count < t.slots && !confirm(`Save this partial workout (${t.count}/${t.slots} sets)?`))) return;
+  const prior = records(state.history);
+  const improved = [...records([a])].filter(([key,r]) => better(r.set,prior.get(key)?.set));
+  state.history.unshift({id:uid(), date:new Date().toISOString(), name:a.name, duration:elapsed(a), notes:a.notes, exercises:a.exercises});
+  if (a.id === "leg-day") {
+    // Preserve the original app's carry-forward behavior for the legacy routine.
+    const routine = findRoutine(a.id);
+    for (const e of routine?.exercises || []) {
+      const logged = a.exercises.find(exercise => exercise.key === e.key);
+      if (!logged) continue;
+      e.sets.forEach((set, index) => {
+        const previous = logged.sets[index];
+        if (previous) { set.weight = previous.weight; set.reps = previous.reps; }
+      });
+    }
+  }
+  state.active=null;
+  state.timer={deadline:0,name:""};
+  const saved = persist();
+  notify((saved ? "Workout saved." : "Workout logged for this tab.") + (improved.length ? " Personal records: "+improved.map(([,r])=>r.name).join(", ")+ "." : ""));
+  go("analytics");
+}
+function saveRoutine() {
+  if (!validRoutine(editor)) {
+    notify("Enter a routine name and a name for every exercise.");
+    return;
+  }
+  const index = state.routines.findIndex(r=>r.id === editor.id);
+  if (index >= 0) state.routines[index]=editor;
+  else if (state.routines.length < 500) state.routines.push(editor);
+  else return notify("Remove a routine before adding another.");
+  editor=null;
+  notify(persist() ? "Routine saved." : "Routine kept in this tab.");
+  render();
+}
+function patchField(target, object, field) {
+  if (target.type !== "number") {
+    object[field]=target.value;
+    return;
+  }
+  const minimum = Number(target.min), maximum = Number(target.max), n = target.valueAsNumber;
+  const nullableField = ["difficulty","rir","rpe","minutes"].includes(field) || (field === "rest" && "done" in object);
+  if (target.value === "" && nullableField) object[field]=null;
+  else if (between(n,minimum,maximum) && (target.step === "any" || Number.isInteger(n))) object[field]=n;
+  target.value=object[field] ?? "";
+}
+function chosenExercise(key) {
+  return legExercises().find(e=>e.key === key) || {...blankExercise(),name:"Custom exercise"};
+}
+function activeSummary() {
+  const t=totals(state.active.exercises);
+  const metrics=$("content").querySelectorAll(".metrics strong");
+  $("set-progress").value=t.count;
+  metrics[0].textContent=t.count+"/"+t.slots;
+  metrics[1].textContent=fmt(t.volume)+" kg";
+  document.querySelector('[data-action="finish"]').disabled = !t.count;
+}
+$("content").addEventListener("change", event=>{
+  const target=event.target, field=target.dataset.field;
+  if (!field) return;
+  if (field === "theme") { state.theme=target.value; persist(); render(); return; }
+  const routine=editor || state.active;
+  if (!routine) return;
+  const container=target.closest("[data-exercise]");
+  const exercise=container ? routine.exercises[Number(container.dataset.exercise)] : null;
+  const row=target.closest("[data-set]");
+  const set=row ? exercise.sets[Number(row.dataset.set)] : null;
+  if (field === "substitution" || field === "addExercise") {
+    const key=target.value;
+    if (!key) return;
+    if (field === "addExercise" && routine.exercises.length >= 100) { target.value=""; return; }
+    if (field === "substitution" && exercise.sets.some(s=>s.done) && !confirm("Replace this exercise and its logged sets?")) {
+      target.value="";
+      return;
+    }
+    const replacement=chosenExercise(key);
+    if (field === "substitution") routine.exercises[Number(container.dataset.exercise)]=replacement;
+    else routine.exercises.push(replacement);
+    if (!editor) persist();
+    render();
+    return;
+  }
+  const object=set || exercise || routine;
+  const changed=object[field] !== target.value;
+  patchField(target,object,field);
+  if (exercise && changed && ["name","equipment"].includes(field)) {
+    if (!editor && field === "name" && !exercise.name.trim()) {
+      exercise.name = "Custom exercise";
+      target.value = exercise.name;
+    }
+    // A changed machine or name gets a separate history identity.
+    exercise.key=uid();
+    if (field === "name") container.querySelector("h3").textContent=exercise.name || "New exercise";
+  }
+  if (!editor) { persist(); activeSummary(); }
+});
+$("content").addEventListener("submit", event=>{
+  event.preventDefault();
+  if (event.target.id !== "plan-form") return;
+  const fields=new FormData(event.target);
+  const date=fields.get("day"), routineId=fields.get("routine");
+  if (!day(date) || date < localDay() || !findRoutine(routineId) || state.plans.length >= 5000) return;
+  if (state.plans.some(p=>p.day === date && p.routineId === routineId)) return notify("That workout is already planned for this date.");
+  state.plans.push({id:uid(), day:date, routineId});
+  persist();
+  notify("Workout added to the calendar.");
+  render();
+});
+function exportBackup() {
+  const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");
+  a.href=url;
+  a.download="gym-tracker-backup-"+localDay()+".json";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+$("backup-file").addEventListener("change", async event=>{
+  const field=event.target, file=field.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 25 * 1024 * 1024) throw new Error("Backup is too large.");
+    const next=readState(JSON.parse(await file.text()));
+    if (!confirm("Replace current routines, workouts and history with this backup?")) return;
+    const previous=state;
+    state=next;
+    if (!persist({restore:true})) { state=previous; return; }
+    editor=null;
+    notify("Backup restored.");
+    render();
+  } catch {
+    notify("Could not restore this file. Choose a valid My Gym Tracker JSON backup under 25 MB.");
+  } finally { field.value=""; }
+});
+document.addEventListener("click", event=>{
+  const b=event.target.closest("button[data-action]");
+  if (!b) return;
+  const action=b.dataset.action, id=b.dataset.id;
+  const routine=findRoutine(id), a=state.active;
+  const current=editor || a;
+  const index=Number(b.closest("[data-exercise]")?.dataset.exercise);
+  const exercise=current?.exercises[index];
+  const row=Number(b.closest("[data-set]")?.dataset.set);
+  switch (action) {
+    case "start": return start(routine);
+    case "continue": return go("workouts");
+    case "new":
+      editor={id:uid(),name:"",kind:"Custom",exercises:[blankExercise()]}; break;
+    case "edit": editor=copy(routine); break;
+    case "cancel-editor": editor=null; break;
+    case "save-routine": return saveRoutine();
+    case "duplicate":
+      if (state.routines.length >= 500) return;
+      editor={...copy(routine),id:uid(),name:(routine.name.slice(0,193)+" (copy)")}; break;
+    case "delete-routine":
+      if (!confirm("Delete this routine and its scheduled dates?")) return;
+      state.routines=state.routines.filter(r=>r.id!==id);
+      state.plans=state.plans.filter(p=>p.routineId!==id);
+      persist(); break;
+    case "delete-plan": state.plans=state.plans.filter(p=>p.id!==id); persist(); break;
+    case "delete-history":
+      if (!confirm("Delete this saved session?")) return;
+      state.history=state.history.filter(h=>h.id!==id);
+      persist(); break;
+    case "timer-start": return startTimer(90,"Manual");
+    case "timer-stop": return startTimer(0,"");
+    case "timer-plus":
+      if (state.timer.deadline <= Date.now()) return tickClock();
+      state.timer.deadline += 15000;
+      persist();
+      return tickClock();
+    case "exercise-rest": return startTimer(exercise.rest,exercise.name);
+    case "tick": {
+      const s=exercise.sets[row];
+      s.done=!s.done;
+      b.textContent=s.done ? "✓ Done" : "Mark done";
+      b.setAttribute("aria-pressed",s.done);
+      b.setAttribute("aria-label","Set "+(row+1)+(s.done ? " done" : " complete"));
+      if (s.done) {
+        const next = s.type === "superset" && exercise.superset && current.exercises.find(e =>
+          e !== exercise && e.superset === exercise.superset && e.sets[row]?.type === "superset" && !e.sets[row].done);
+        if (next) {
+          startTimer(0,"");
+          notify("Superset: next exercise is " + next.name + ".");
+        } else startTimer(s.rest ?? exercise.rest,exercise.name);
+      } else persist();
+      return activeSummary();
+    }
+    case "pause":
+      a.elapsed=elapsed(a);
+      a.runningSince=a.runningSince === null ? Date.now() : null;
+      persist(); break;
+    case "discard":
+      if (!confirm("Discard this unfinished workout?")) return;
+      state.active=null;
+      startTimer(0,""); break;
+    case "reset":
+      if (!confirm("Reset this workout and clear its completed sets?")) return;
+      a.exercises=copy(findRoutine(a.id)?.exercises || a.exercises);
+      a.exercises.forEach(e=>e.sets.forEach(s=>{s.done=false;}));
+      a.elapsed=0;
+      a.runningSince=Date.now();
+      startTimer(0,""); break;
+    case "reuse":
+      for (const e of a.exercises) {
+        const last=latestExercise(state.history,e.key);
+        e.sets.forEach((s,i)=>{
+          const previous=last?.exercise.sets[i];
+          if (!s.done && previous?.done) { s.weight=previous.weight; s.reps=previous.reps; }
+        });
+      }
+      persist(); break;
+    case "finish": return finish();
+    case "add-set": exercise.sets.push(setRow()); if (!editor) persist(); break;
+    case "remove-set": {
+      const remove=row;
+      if (exercise.sets[remove].done && !confirm("Remove this completed set?")) return;
+      exercise.sets.splice(remove,1);
+      if (!editor) persist(); break;
+    }
+    case "move-up":
+    case "move-down": {
+      const next=index+(action === "move-up" ? -1 : 1);
+      current.exercises[index]=current.exercises[next];
+      current.exercises[next]=exercise;
+      if (!editor) persist(); break;
+    }
+    case "remove-exercise":
+      if (exercise.sets.some(s=>s.done) && !confirm("Remove this exercise and its completed sets?")) return;
+      current.exercises.splice(index,1);
+      if (!editor) persist(); break;
+    case "export": return exportBackup();
+    case "import": return $("backup-file").click();
+    default: return;
+  }
+  render();
+});
+window.addEventListener("hashchange",()=>{
+  if (location.hash !== "#content") render(true);
+});
+document.addEventListener("visibilitychange",tickClock);
+window.addEventListener("pageshow",tickClock);
+load();
+render();
+setInterval(tickClock,250);
