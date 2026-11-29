@@ -23,12 +23,12 @@
   ],
   "shortcuts": [
     {
-      "name": "Workouts",
+      "name": "Start workout",
       "url": "./#workouts"
     },
     {
-      "name": "Recovery check-in",
-      "url": "./#recovery"
+      "name": "Log weight",
+      "url": "./#weight"
     }
   ]
 }

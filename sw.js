@@ -2,13 +2,13 @@
 
 // Bump this revision whenever a precached file changes.
 const cachePrefix = "gym-tracker:" + self.registration.scope + ":";
-const cacheName = cachePrefix + "repo-consistency-1";
+const cacheName = cachePrefix + "training-tools-1";
 const shell = [
   "./", "index.html", "manifest.webmanifest", "src/theme.css",
   "src/exercises.js", "src/coach.js", "src/data.js", "src/weekly.js",
-  "src/training.js", "src/recovery.js", "src/planner.js", "src/workout-files.js",
-  "src/ai-review.js", "src/navigation.js", "src/browser-storage.js", "src/workout-controls.js",
-  "src/training-records.js", "src/tracker.js",
+  "src/training.js", "src/recovery.js", "src/progress-photos.js", "src/planner.js", "src/workout-files.js",
+  "src/ai-review.js", "src/training-questions.js", "src/navigation.js", "src/browser-storage.js", "src/workout-controls.js",
+  "src/training-records.js", "src/program-templates.js", "src/units.js", "src/tracker.js",
   "assets/push-machines.webp", "assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png",
   "assets/leg-day-press.jpg", "assets/leg-day-extension.jpg", "assets/leg-day-curl.jpg",
   "assets/leg-day-adduction.jpg", "assets/leg-day-abduction.jpg", "assets/leg-day-calf.jpg"

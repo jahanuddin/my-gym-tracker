@@ -16,11 +16,14 @@ const validGym = gym => validGymRef(gym) && gym.name.trim() && between(gym.bar,0
 const validProgram = program => program && id(program.id) &&
   list(program.rotation,id,14) && program.rotation.length &&
   list(program.weekdays, value => whole(value,0,6),7) && program.weekdays.length &&
-  optional(program.schedule,schedule=>validWeekSchedule(schedule,program)) &&
+  optional(program.schedule,schedule=>validWeekSchedule(schedule,program)) && optional(program.started,day) &&
   whole(program.completed,0,Number.MAX_SAFE_INTEGER) && nullable(program.lastDay,day);
 const validImportedWorkout = item => item && id(item.activity) && date(item.start) && date(item.end) &&
   Date.parse(item.end) >= Date.parse(item.start) && nullable(item.minutes, n=>between(n,0,100800)) &&
-  text(item.source) && text(item.device);
+  text(item.source) && text(item.device) &&
+  optional(item.averageHeartRate,n=>nullable(n,value=>between(value,20,300))) &&
+  optional(item.maxHeartRate,n=>nullable(n,value=>between(value,20,300))) &&
+  optional(item.calories,n=>nullable(n,value=>between(value,0,100000)));
 const validCoach = coach => coach && nullable(coach.program,validProgram) && list(coach.gyms,validGym,50) &&
   new Set(coach.gyms.map(gym=>gym.id)).size === coach.gyms.length &&
   nullable(coach.gymId, key=>coach.gyms.some(gym=>gym.id===key)) &&
@@ -66,7 +69,7 @@ function program() {
   const completedThisWeek = plan ? state.history.filter(h=>h.programId===plan.id &&
     localDay(new Date(h.date)) >= localDay(monday) && localDay(new Date(h.date)) <= localDay()).length : 0;
   return heading("Program","Choose your training days and the order your routines should repeat.") +
-    `<div class="section-shortcuts">${link("calendar","Calendar")}</div>` +
+    `<div class="section-shortcuts">${link("calendar","Calendar")}${link("setup","Programme templates and setup")}</div>` +
     (next ? `<section class="panel feature"><h2>Next · ${esc(next.routine.name)}</h2><p>${esc(next.date)} · ${completedThisWeek}/${new Set(selected).size} program workouts this week</p>
       <p class="muted">${plan.schedule ? plan.schedule.filter(([,id])=>findRoutine(id)).map(([weekday,id])=>
         fullWeekdays[weekday]+" · "+esc(findRoutine(id).name)).join("<br>") : next.rotation.map(r=>esc(r.name)).join(" → ")}</p>
@@ -98,6 +101,7 @@ function saveProgram(form) {
     JSON.stringify(previous?.schedule) === JSON.stringify(schedule);
   const plan = {id:sameOrder ? previous.id : uid(), rotation,weekdays:days,
     completed:sameOrder ? previous.completed : 0,lastDay:sameOrder ? previous.lastDay : null,
+    started:sameOrder ? previous.started ?? localDay() : localDay(),
     ...(schedule ? {schedule} : {})};
   if (!validProgram(plan)) return notify("Choose at least one workout and one training day.");
   state.coach.program = plan;
@@ -118,15 +122,15 @@ function gymProfiles() {
     <p class="muted">New workouts use the selected gym. Machine records are grouped by gym and equipment.</p></section>` +
     (gymEditor !== null ? `<form id="gym-form" class="panel"><h2>${edited.id ? "Edit gym profile" : "New gym profile"}</h2>
       <div class="fields"><label>Gym name<input name="name" maxlength="100" required value="${esc(edited.name)}"></label>
-      <label>Bar weight (kg)<input name="bar" type="number" inputmode="decimal" min="0" max="100" step="any" required value="${edited.bar}"></label>
-      <label>Plate inventory per side (kg)<input name="plates" value="${esc(edited.plates.join(", "))}" maxlength="250"></label></div>
+      <label>Bar weight (${massUnit()})<input name="bar" type="number" inputmode="decimal" min="0" max="${displayMass(100)}" step="any" required value="${displayMass(edited.bar)}"></label>
+      <label>Plate inventory per side (${massUnit()})<input name="plates" value="${esc(edited.plates.map(value=>displayMass(value)).join(", "))}" maxlength="250"></label></div>
       <p class="muted">Enter one value for each available plate per side. Repeat weights for extra plates, for example 20, 20, 5, 2.5.</p>
       <details><summary>Available machines and settings</summary><div class="grid">${[...catalog].map(([key,name])=>{
         const config = edited.machines.find(m=>m.key===key);
         return `<fieldset class="machine-config" data-machine="${esc(key)}"><legend>${esc(name)}</legend>
           <label><input type="checkbox" name="available" ${config ? "checked" : ""}>Available</label>
           <label>Seat or machine settings<input name="machine-settings" maxlength="200" value="${esc(config?.settings)}"></label>
-          <label>Load increment (kg)<input name="machine-increment" type="number" inputmode="decimal" step="any" min="0.01" max="100" value="${esc(config?.increment)}"></label></fieldset>`;
+          <label>Load increment (${massUnit()})<input name="machine-increment" type="number" inputmode="decimal" step="any" min="${displayMass(0.01,8)}" max="${displayMass(100)}" value="${displayMass(config?.increment,config?.increment===0.01 ? 8 : 4) ?? ""}"></label></fieldset>`;
       }).join("")}</div></details>
       <div class="row"><button class="primary">Save gym</button>${button("gym-cancel","Cancel")}
       ${edited.id ? button("gym-delete","Delete gym",idAttr(edited.id)+' class="danger"') : ""}</div></form>` : "");
@@ -135,12 +139,14 @@ function saveGym(form) {
   const data = new FormData(form);
   const name = String(data.get("name")).trim();
   const plateText = String(data.get("plates")).trim();
-  const gym = {id:gymEditor && gymNamed(gymEditor) ? gymEditor : uid(), name,
-    bar:Number(data.get("bar")), plates:plateText ? plateText.split(",").map(part=>Number(part.trim())) : [],
+  const previous=gymNamed(gymEditor);
+  const gym = {id:previous?.id ?? uid(), name,
+    bar:storedMass(Number(data.get("bar")),previous?.bar),
+    plates:plateText ? plateText.split(",").map((part,i)=>storedMass(Number(part.trim()),previous?.plates[i])) : [],
     machines:[...form.querySelectorAll("[data-machine]")].filter(field=>field.querySelector('[name="available"]').checked).map(field=>{
       const increment = field.querySelector('[name="machine-increment"]').value;
       return {key:field.dataset.machine, settings:field.querySelector('[name="machine-settings"]').value.trim(),
-        increment:increment === "" ? null : Number(increment)};
+        increment:increment === "" ? null : storedMass(Number(increment),previous?.machines.find(machine=>machine.key===field.dataset.machine)?.increment)};
     })};
   if (!validGym(gym)) return notify("Check the gym name, bar weight, plate values and machine increments.");
   const index = state.coach.gyms.findIndex(item=>item.id===gym.id);
@@ -206,13 +212,13 @@ function plateLoad(total, bar, inventory) {
 function plateCalculator(exercise, building) {
   const isMachine = exercise.equipment.toLowerCase().includes("plate-loaded");
   const gym = building ? selectedGym() : activeGym();
-  const plates = gym?.plates ?? [20,10,5,2.5,1.25];
-  const bar = isMachine ? 0 : gym?.bar ?? 20;
+  const plates = gym ? gym.plates.map(value=>displayMass(value)) : massUnit()==="lb" ? [45,25,10,5,2.5] : [20,10,5,2.5,1.25];
+  const bar = isMachine ? 0 : gym ? displayMass(gym.bar) : massUnit()==="lb" ? 45 : 20;
   const weight = exercise.sets.find(set=>set.type==="working" && set.minutes===null)?.weight ?? 0;
   return `<form class="plate-form"><div class="fields">
-    <label>Total load (kg)<input name="total" type="number" inputmode="decimal" min="0" max="1000" step="any" required value="${weight}"></label>
-    <label>${isMachine ? "Base load" : "Bar"} (kg)<input name="base" type="number" inputmode="decimal" min="0" max="100" step="any" required value="${bar}"></label>
-    <label>Available plates per side (kg)<input name="plates" value="${plates.join(", ")}" maxlength="250"></label></div>
+    <label>Total load (${massUnit()})<input name="total" type="number" inputmode="decimal" min="0" max="${displayMass(1000)}" step="any" required value="${displayMass(weight)}"></label>
+    <label>${isMachine ? "Base load" : "Bar"} (${massUnit()})<input name="base" type="number" inputmode="decimal" min="0" max="${displayMass(100)}" step="any" required value="${bar}"></label>
+    <label>Available plates per side (${massUnit()})<input name="plates" value="${plates.join(", ")}" maxlength="250"></label></div>
     <button>Calculate plates</button><p role="status" class="muted"></p></form>`;
 }
 function calculatePlates(form) {
@@ -221,14 +227,15 @@ function calculatePlates(form) {
   const raw = String(data.get("plates")).trim();
   const plates = raw ? raw.split(",").map(value=>Number(value.trim())) : [];
   const status = form.querySelector('[role="status"]');
-  if (!between(total,0,1000) || !between(bar,0,100) || !list(plates,n=>between(n,0.01,100),40)) {
+  if (!between(total,0,displayMass(1000)) || !between(bar,0,displayMass(100)) ||
+      !list(plates,n=>between(n,displayMass(0.01,8),displayMass(100)),40)) {
     status.textContent="Check the load, base weight and plate values.";
     return;
   }
   const result = plateLoad(total,bar,plates);
   status.textContent = !result ? "The base weight exceeds the target." :
-    (result.plates.length ? result.plates.map(fmt).join(" + ") + " kg per side" : "No added plates") +
-    " · " + fmt(result.total) + " kg total" + (result.total === total ? "." : " (closest available at or below target).");
+    (result.plates.length ? result.plates.map(value=>value.toLocaleString(undefined,{maximumFractionDigits:2})).join(" + ") + " "+massUnit()+" per side" : "No added plates") +
+    " · " + result.total.toLocaleString(undefined,{maximumFractionDigits:2}) + " "+massUnit()+" total" + (Math.abs(result.total-total)<0.005 ? "." : " (closest available at or below target).");
 }
 
 const directMuscles = new Map([
@@ -299,9 +306,9 @@ function muscleMap() {
   const selected = counts.get(selectedMuscle);
   return heading("Muscle map","This week’s logged working sets, Monday to Sunday.") +
     `<section class="panel"><div class="muscle-maps">${mapFigure("front",counts)}${mapFigure("back",counts)}</div>
-      <p class="muted">Bright green means direct work. Dark green means secondary involvement only. Each left or right row counts as one set.</p>
+      <p class="muted">The brighter shade shows direct work. The darker shade shows secondary involvement only. Each left or right row counts as one set.</p>
       <div class="row">${choices.map(muscle=>button("muscle-pick",esc(muscle),idAttr(muscle)+` aria-pressed="${selectedMuscle===muscle}"`)).join("")}</div></section>
-    <section class="panel"><h2>${esc(selectedMuscle)}</h2>
+    ${weeklyMuscleChart(counts)}<section class="panel"><h2>${esc(selectedMuscle)}</h2>
       <p>${selected?.direct ?? 0} direct sets · ${selected?.indirect ?? 0} secondary sets · ${selected?.days.size ?? 0} days trained this week</p>
       <p class="muted">${selected?.last ? "Last logged " + esc(selected.last) : "No logged sessions yet."}</p>
       ${selected ? [...selected.exercises].map(([key,name])=>`<div class="item row between"><span>${esc(name)}</span>${button("machine-stats","View stats",idAttr(key))}</div>`).join("") : ""}
@@ -321,10 +328,27 @@ function importedWorkout(entry) {
   const minutes = entry?.durationMinutes ?? (start && end ? (Date.parse(end)-Date.parse(start))/60000 : null);
   const source = typeof entry?.sourceName === "string" ? entry.sourceName.slice(0,200) : "";
   const device = typeof entry?.device === "string" ? entry.device.slice(0,200) : "";
-  const workout = {activity,start,end,minutes,source,device};
+  const metricValue=(value,min,max)=>between(value,min,max) ? value : null;
+  const workout = {activity,start,end,minutes,source,device,
+    averageHeartRate:metricValue(entry?.averageHeartRate,20,300),
+    maxHeartRate:metricValue(entry?.maxHeartRate,20,300),
+    calories:metricValue(entry?.calories,0,100000)};
   return validImportedWorkout(workout) ? workout : null;
 }
-function readWorkoutExport(content, xml) {
+function appleShortcutCSV(content) {
+  const [header,...lines]=parseCSV(content);
+  const columns=new Map(header?.map((name,index)=>[fieldName(name),index]));
+  if (!["activitytype","startdate","enddate"].every(name=>columns.has(name)))
+    throw new Error("Shortcut CSV needs activityType, startDate and endDate.");
+  return lines.map(line=>{
+    const field=name=>line[columns.get(name)]?.trim();
+    return {activityType:field("activitytype"),startDate:field("startdate"),endDate:field("enddate"),
+      durationMinutes:csvNumber(field("durationminutes") ?? ""),sourceName:field("sourcename"),device:field("device"),
+      averageHeartRate:csvNumber(field("averageheartrate") ?? ""),maxHeartRate:csvNumber(field("maxheartrate") ?? ""),
+      calories:csvNumber(field("calories") ?? "")};
+  });
+}
+function readWorkoutExport(content, xml, csv = false) {
   let rows;
   if (xml) {
     const clean = content.replace(/<!DOCTYPE\s+HealthData\s*\[[\s\S]*?\]\s*>/,"");
@@ -334,12 +358,18 @@ function readWorkoutExport(content, xml) {
     rows = [...document.documentElement.children].filter(node=>node.localName==="Workout").map(node=>{
       const duration = node.getAttribute("duration");
       const scale = {s:1/60,min:1,hr:60,h:60}[node.getAttribute("durationUnit")];
-      return {activityType:node.getAttribute("workoutActivityType"),startDate:node.getAttribute("startDate"),
+      const stats=[...node.children].filter(child=>child.localName==="WorkoutStatistics");
+      const heart=stats.find(child=>child.getAttribute("type")==="HKQuantityTypeIdentifierHeartRate" && child.getAttribute("unit")==="count/min");
+      const energy=stats.find(child=>child.getAttribute("type")==="HKQuantityTypeIdentifierActiveEnergyBurned" && child.getAttribute("unit")==="kcal");
+      const read=(stat,name)=>csvNumber(stat?.getAttribute(name) ?? "");
+      const legacyCalories=node.getAttribute("totalEnergyBurnedUnit")==="kcal" ? read(node,"totalEnergyBurned") : null;
+      return {averageHeartRate:read(heart,"average"),maxHeartRate:read(heart,"maximum"),
+        calories:read(energy,"sum") ?? legacyCalories,activityType:node.getAttribute("workoutActivityType"),startDate:node.getAttribute("startDate"),
         endDate:node.getAttribute("endDate"),durationMinutes:duration && scale ? Number(duration)*scale : null,
         sourceName:node.getAttribute("sourceName"),device:node.getAttribute("device")};
     });
   } else {
-    rows = JSON.parse(content)?.workouts;
+    rows = csv ? appleShortcutCSV(content) : JSON.parse(content)?.workouts;
   }
   if (!Array.isArray(rows) || rows.length > 10000) throw new Error("Choose an export with up to 10,000 workouts.");
   return rows.map(importedWorkout).filter(Boolean);
@@ -350,15 +380,17 @@ function appleWorkouts() {
   const history = sortedHistory();
   return heading("Apple workouts","Import workout summaries to this browser from an Apple Health export or an iPhone Shortcut.") +
     `<section class="panel"><h2>Import workouts</h2>
-      <p>Unzip the Apple Health export and select export.xml. You can also select a JSON file from a Shortcut.</p>
-      ${button("apple-import","Choose XML or JSON",'class="primary"')}
+      <p>Unzip the Apple Health export and select export.xml. You can also select a JSON or CSV file from a Shortcut.</p>
+      ${button("apple-import","Choose XML, JSON or CSV",'class="primary"')}
       <details><summary>Shortcut JSON format</summary><pre class="import-example">{ "workouts": [{
   "activityType": "Strength training",
   "startDate": "2026-11-28T12:00:00Z",
   "endDate": "2026-11-28T12:45:00Z",
   "durationMinutes": 45,
-  "sourceName": "Apple Watch"
-}] }</pre></details></section>
+  "sourceName": "Apple Watch",
+  "averageHeartRate": 115
+}] }</pre>
+      <p class="muted">CSV uses the same field names as column headings. Optionally include maxHeartRate in bpm and calories in kcal.</p></details></section>
       <section class="panel"><h2>Imported workouts</h2><p class="muted">${items.length} stored on this device. Gym session matches are suggested by time.</p>
       ${items.slice(0,50).map(item=>{
         const end = Date.parse(item.end);
@@ -366,9 +398,16 @@ function appleWorkouts() {
         const match = close.sort((a,b)=>Math.abs(Date.parse(a.date)-end)-Math.abs(Date.parse(b.date)-end))[0];
         return `<div class="item"><strong>${esc(item.activity.replace(/([a-z])([A-Z])/g,"$1 $2"))}</strong>
           <p class="muted">${esc(when(item.start))} · ${item.minutes===null ? "Duration unavailable" : fmt(item.minutes)+" min"}${item.source ? " · "+esc(item.source) : ""}</p>
+          ${item.averageHeartRate!=null || item.maxHeartRate!=null || item.calories!=null ? `<p>${[
+            item.averageHeartRate!=null ? "Average HR "+fmt(item.averageHeartRate)+" bpm" : "",
+            item.maxHeartRate!=null ? "Peak HR "+fmt(item.maxHeartRate)+" bpm" : "",
+            item.calories!=null ? "Estimated active energy "+fmt(item.calories)+" kcal" : ""
+          ].filter(Boolean).join(" · ")}</p>` : ""}
           ${item.device ? `<small>${esc(item.device)}</small>` : ""}${match ? `<p>Possible gym match · ${esc(match.name)}</p>` : ""}</div>`;
       }).join("") || empty("No Apple workouts imported.")}${items.length > 50 ? "<p class=muted>Showing the 50 most recent records.</p>" : ""}
-      ${items.length ? button("apple-clear","Delete imported workouts",'class="danger"') : ""}</section>`;
+      ${items.length ? button("apple-clear","Delete imported workouts",'class="danger"') : ""}</section>`+
+      (items.length ? progressChart(items.filter(item=>item.averageHeartRate!=null).reverse()
+        .map(item=>({date:new Date(item.start),value:item.averageHeartRate})),{name:"Average workout heart rate",unit:"bpm"}) : "");
 }
 async function importAppleFile(input) {
   const file = input.files[0];
@@ -376,7 +415,7 @@ async function importAppleFile(input) {
   try {
     if (file.size > 32*1024*1024) throw new Error("The file exceeds 32 MB. Use a smaller Shortcut export.");
     const content = await file.text();
-    const rows = readWorkoutExport(content,content.trimStart().startsWith("<"));
+    const rows = readWorkoutExport(content,content.trimStart().startsWith("<"),/\.csv$/i.test(file.name));
     if (!rows.length) return notify("No valid workout records were found.");
     const seen = new Set(state.coach.imports.map(importKey));
     const additions = [];
@@ -392,6 +431,6 @@ async function importAppleFile(input) {
     render();
   } catch {
     notify(file.size > 32*1024*1024 ? "The file exceeds 32 MB. Use a smaller Shortcut export." :
-      "Could not import this file. Choose Apple Health export.xml or a Shortcut workout JSON file.");
+      "Could not import this file. Choose Apple Health export.xml or a Shortcut workout JSON or CSV file.");
   } finally { input.value=""; }
 }

@@ -31,7 +31,7 @@ function saveWeeklyRecommendation(key) {
   if (JSON.stringify(previous?.schedule)===JSON.stringify(choice.days)) return notify("This schedule is already active.");
   state.coach.program={
     id:uid(), weekdays:choice.days.map(([weekday])=>weekday), rotation:choice.days.map(([,id])=>id),
-    schedule:copy(choice.days),completed:0,lastDay:null
+    schedule:copy(choice.days),completed:0,lastDay:null,started:localDay()
   };
   notify(persist() ? choice.name+" scheduled." : "Schedule kept for this tab.");
   go("program");

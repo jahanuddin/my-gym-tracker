@@ -48,11 +48,14 @@ function localProgressReview(history) {
       const range=parseRepRange(latest.exercise.repRange);
       const increment=latest.exercise.increment;
       guidance=available && range && last.reps>=range[1] && increment && increment<=Math.min(last.weight*0.05,2.5) && last.weight+increment<=1000 ?
-        "You logged effort in reserve. Consider the next "+fmt(increment)+" kg increment." :
+        "You logged effort in reserve. Consider the next "+massLabel(increment)+" increment." :
         available ? "You logged effort in reserve. Try one more rep if it fits your target, or confirm the smallest available load increase." :
         highEffort ? "Some sets were logged as hard. Keep this load for now and review how you recover before increasing it." :
         "Record reps in reserve or effort on the next session before deciding whether to increase.";
     }
+    const plateau=steady && comparableTrends(exerciseSessions(recent,exerciseKey(latest.exercise)))
+      .some(result=>result.side===latest.side && result.plateau);
+    if (plateau) guidance="Possible plateau over at least three weeks. "+plateauGuidance(last);
     matches.push({name:exerciseName(latest.exercise)+(latest.side==="both" ? "" : " · "+sideNames[latest.side]),
       reps:last.reps,weight:last.weight,previous:prior.weight,steady,guidance});
     if (matches.length>=5) break;
@@ -71,11 +74,11 @@ function aiAnalysis() {
   return heading("AI analysis","Choose a question, preview your workout summary, then copy it into ChatGPT.")+
     `<section class="panel"><h2>Progress at a glance</h2><p class="muted">Calculated on this device from the last 90 days. Compares the same exercise, gym, side and rep count.</p>
       ${recent.length ? recent.map(row=>`<div class="item"><strong>${esc(row.name)}</strong>
-        <p>${row.steady ? fmt(row.weight)+" kg × "+row.reps+" in three comparable sessions." :
-          fmt(row.previous)+" → "+fmt(row.weight)+" kg × "+row.reps}</p>
+        <p>${row.steady ? massLabel(row.weight)+" × "+row.reps+" in three comparable sessions." :
+          fmt(row.previous)+" → "+massLabel(row.weight)+" × "+row.reps}</p>
         ${row.guidance ? `<p class="muted">${esc(row.guidance)}</p>` : ""}</div>`).join("") :
         empty("Log the same exercise and rep count in two workouts to see a comparison here.")}</section>
-    <form class="panel" id="ai-form"><h2>Build your summary</h2>
+    ${progressQuestions()}<form class="panel" id="ai-form"><h2>Build your summary</h2>
     <label>What would you like help with?<select name="goal">${Object.entries(aiGoals).map(([key,goal])=>`<option value="${key}">${goal.name}</option>`).join("")}</select></label>
     <label>Date range<select name="preset" data-field="ai-range">
       ${aiRanges.map(([key,name])=>`<option value="${key}" ${key==="30" ? "selected" : ""}>${name}</option>`).join("")}</select></label>

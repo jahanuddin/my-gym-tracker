@@ -111,6 +111,7 @@ async function restoreBackup(field) {
     editor=null;
     gymEditor=null;
     removedSet=null;
+    trashedItem=null;
     focusMode=Boolean(state.active?.focus);
     focusExercise=null;
     notify("Backup restored.");
