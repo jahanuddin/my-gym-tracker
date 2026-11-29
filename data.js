@@ -61,7 +61,8 @@ const defaultTimerPreferences = () => ({ duration: null, sound: false });
 function freshState() {
   return withPresets({
     version: 2, theme: "dark", routines: [legRoutine()], history: [], plans: [],
-    deleted: emptyDeleted(), active: null, timer: emptyTimer(), timerPreferences: defaultTimerPreferences(), coach: emptyCoach()
+    deleted: emptyDeleted(), active: null, timer: emptyTimer(), timerPreferences: defaultTimerPreferences(),
+    coach: emptyCoach(), dashboard: dashboardDefaults()
   });
 }
 const between = (v, min, max) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
@@ -103,6 +104,7 @@ const validSet = s => s && Object.prototype.hasOwnProperty.call(setTypes, s.type
 const validExercise = e => e && id(e.key) && text(e.name) && e.name.trim() && text(e.muscle) &&
   text(e.equipment) && whole(e.rest, 0, 3600) && text(e.settings) && text(e.notes, 2000) &&
   optional(e.gym,validGymRef) && optional(e.swappedFrom,id) && optional(e.repRange,v=>v==="" || Boolean(parseRepRange(v))) &&
+  optional(e.shortPriority,value=>["auto","keep","optional"].includes(value)) &&
   text(e.superset, 40) && (e.increment === undefined || nullable(e.increment, v => between(v, 0.01, 100))) && nullable(e.difficulty, v => whole(v, 1, 5)) && list(e.sets, validSet, 100) && e.sets.length;
 const validRoutine = r => r && optional(r.gym,validGymRef) && id(r.id) && text(r.name) && r.name.trim() && text(r.kind) &&
   list(r.exercises, validExercise, 100) && r.exercises.length;
@@ -119,9 +121,11 @@ function readState(raw) {
       !list(raw.routines, validRoutine, 500) ||
       new Set(raw.routines.map(r => r.id)).size !== raw.routines.length ||
       !list(raw.history, validSession, Infinity) || !list(raw.plans, validPlan, 5000) ||
-      (raw.deleted !== undefined && !validDeleted(raw.deleted)) || !optional(raw.coach,validCoach) ||
+      (raw.deleted !== undefined && !validDeleted(raw.deleted)) || !optional(raw.coach,validCoach) || !optional(raw.dashboard,validDashboard) ||
       !nullable(raw.active, a => validRoutine(a) && text(a.notes, 2000) &&
         optional(a.programId,id) && optional(a.programStep,n=>whole(n,0,Number.MAX_SAFE_INTEGER)) &&
+        optional(a.focus,value=>typeof value==="boolean") &&
+        optional(a.logDay,day) && optional(a.historicalMinutes,n=>nullable(n,value=>between(value,0,1440))) &&
         between(a.elapsed, 0, Number.MAX_SAFE_INTEGER) && nullable(a.runningSince, v => between(v, 0, Date.now()))) ||
       !between(raw.timer?.deadline, 0, 8640000000000000) || !text(raw.timer.name) ||
       (raw.timer.remaining !== undefined && !nullable(raw.timer.remaining, v => between(v, 1, 3600000))) ||
@@ -131,7 +135,8 @@ function readState(raw) {
   }
   return withPresets({
     ...raw, deleted: raw.deleted ?? emptyDeleted(), timer: { ...emptyTimer(), ...raw.timer },
-    timerPreferences: raw.timerPreferences ?? defaultTimerPreferences(), coach:{...emptyCoach(),...raw.coach}
+    timerPreferences: raw.timerPreferences ?? defaultTimerPreferences(), coach:{...emptyCoach(),...raw.coach},
+    dashboard: raw.dashboard ?? dashboardDefaults()
   });
 }
 

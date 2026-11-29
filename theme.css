@@ -101,3 +101,22 @@ fieldset{min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px
 .backup-option input{flex:none;width:22px;min-height:32px;accent-color:var(--accent)}
 .recovery-privacy{margin:10px 0 0;font-size:.875rem}
 .recovery-comparison tbody th{font-weight:600}
+.workout-view-controls{margin-bottom:8px}
+.focus-log{width:100%;min-height:56px;margin:14px 0}
+.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center;margin:12px 0}
+.calendar-grid>span{font-size:.75rem}
+.calendar-grid button{padding:3px 0;font-size:.82rem}
+.calendar-indicators{display:flex;justify-content:center;gap:4px;min-height:5px}
+.calendar-indicators i,.calendar-legend i{display:inline-block;width:6px;height:6px;border-radius:50%}
+.calendar-indicators i.done,.calendar-legend i.done{background:var(--accent)}
+.calendar-indicators i.planned,.calendar-legend i.planned{background:#91b9ff}
+.calendar-grid button[aria-pressed=true] .done{background:var(--on-accent)}
+.calendar-grid button[aria-pressed=true] .planned{background:#395b91}
+.calendar-legend{display:flex;gap:14px;font-size:.82rem}
+.dashboard-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:4px;margin:8px 0}
+.dashboard-options label{display:flex;align-items:center;gap:6px;min-height:44px}
+.dashboard-options input{width:22px;min-height:30px;accent-color:var(--accent)}
+#dashboard-form>.row,#past-form button,#csv-form>.row{margin-top:10px}
+#csv-form>.fields{margin-top:12px}
+#ai-custom-dates[hidden]{display:none}
+#ai-text{min-height:220px}
