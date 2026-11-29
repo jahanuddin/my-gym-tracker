@@ -120,3 +120,9 @@ fieldset{min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px
 #csv-form>.fields{margin-top:12px}
 #ai-custom-dates[hidden]{display:none}
 #ai-text{min-height:220px}
+.workout-day{color:var(--accent);font-size:.875rem;font-weight:650;margin-bottom:8px}
+.weekly-schedule dl{margin:8px 0 12px}
+.weekly-schedule dl>div{display:grid;grid-template-columns:minmax(80px,.8fr) 1.2fr;gap:6px;padding:6px 0;border-bottom:1px solid var(--line)}
+.weekly-schedule dd{margin:0;font-size:.875rem}
+.weekly-schedule dt{color:var(--muted);font-size:.875rem}
+.weekly-schedule .grid{margin-bottom:14px}

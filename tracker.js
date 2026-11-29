@@ -81,13 +81,15 @@ function dashboard() {
   const todayPlan = upcoming.find(p => p.day === today);
   const programNext = nextProgram();
   const programToday = !todayPlan && programNext?.date === today;
-  const routine = todayPlan ? findRoutine(todayPlan.routineId) : programToday ? programNext.routine : preferred();
+  const restDay = !todayPlan && programNext && programNext.date > today;
+  const routine = todayPlan ? findRoutine(todayPlan.routineId) : programToday ? programNext.routine : restDay ? null : preferred();
   const best = records(state.history);
   const days = new Set(week.map(h => localDay(new Date(h.date))));
   return heading("Dashboard") + dashboardLayout({
     today:`<section class="panel feature"><p class="muted">Today’s workout · ${esc(when(new Date()))}</p>
-      <h2>${esc(state.active?.name || routine?.name || "No routine yet")}</h2>
-      <p class="muted">${state.active ? "Unfinished workout saved on this device." : todayPlan ? "Planned for today" : routine ? "Ready to start" : "Create a routine in Workouts."}</p>
+      <h2>${esc(state.active?.name || routine?.name || (restDay ? "No workout scheduled today" : "No routine yet"))}</h2>
+      <p class="muted">${state.active ? "Unfinished workout saved on this device." : todayPlan ? "Planned for today" : routine ? "Ready to start" :
+        restDay ? "Next · "+esc(programNext.routine.name)+" · "+esc(programNext.date) : "Create a routine in Workouts."}</p>
       <div class="row">${state.active ? button("continue","Continue unfinished workout",'class="primary"') : routine ? button(programToday ? "program-start" : "start","Quick-start workout",idAttr(routine.id)+' class="primary"') : link("workouts","Open workouts")}
       ${!state.active && routine ? button("short-open","Short workout",idAttr(routine.id)+(programToday ? ' data-program="true"' : "")) : ""}
       ${!state.active && last ? button("repeat","Repeat last workout") : ""}</div></section>`,
@@ -179,7 +181,7 @@ function workouts() {
     const a=state.active,t=totals(a.exercises);
     const description=a.logDay ? "Logging a session for "+a.logDay : a.id===PUSH_ROUTINE_ID ?
       "The starting weights are editable. Use loads you can control on each machine." :
-      a.id===PULL_ROUTINE_ID ? "Enter a comfortable load for each machine before completing a set." : "";
+      [PULL_ROUTINE_ID,ARMS_ROUTINE_ID].includes(a.id) ? "Enter a comfortable starting load for each exercise." : "";
     return heading(a.name,description) + (a.gym ? `<p class="muted">${esc(a.gym.name)}</p>` : "") +
       `<div class="row workout-view-controls">${button("focus-toggle",focusMode ? "Full workout" : "Focus mode")}${link("library","Exercise library")}</div>` +
       (!focusMode && !a.logDay ? restSettings() : "") +
@@ -196,7 +198,10 @@ function workouts() {
   return heading("Workouts","Build a routine or start a saved workout.")+
     `<div class="row">${button("new","Create routine",'class="primary"')}${state.history.length ? button("repeat","Repeat last workout") : ""}</div>
     <div class="section-shortcuts">${link("library","Exercise library")}${link("gyms","Gym profiles")}${link("deleted","Deleted items")}</div>`+
-    state.routines.map(r=>`<section class="panel"><h2>${esc(r.name)}</h2><p class="muted">${esc(r.kind)} · ${r.exercises.length} exercises</p><div class="row">
+    weeklyRecommendation() +
+    orderedRoutines().map(r=>`<section class="panel"><div class="row between"><h2>${esc(r.name)}</h2>
+    ${routineWeekdays(r) ? `<span class="workout-day">${esc(routineWeekdays(r))}</span>` : ""}</div>
+    <p class="muted">${esc(r.kind)} · ${r.exercises.length} exercises</p><div class="row">
     ${button("start","Start",idAttr(r.id)+' class="primary"')}${button("short-open","Short workout",idAttr(r.id))}${button("edit","Edit",idAttr(r.id))}${button("duplicate","Duplicate",idAttr(r.id))}${button("delete-routine","Delete",idAttr(r.id)+' class="danger"')}</div></section>`).join("");
 }
 function canRestoreLegPreset() {
@@ -300,7 +305,7 @@ function settings() {
   <div class="row">${button("export","Export JSON backup",'class="primary"')}${button("import","Restore JSON backup")}</div></section>
   <section class="panel"><h2>Install on iPhone</h2><p>In Safari, open Share and choose Add to Home Screen. Open the tracker online once from the Home Screen to prepare offline use.</p>
   <p class="muted">On a new installation, restore a private JSON backup if your history is missing.</p></section>
-  <p class="muted">Version 2.4</p>`;
+  <p class="muted">Version 2.5</p>`;
 }
 function restSettings(showSound = false) {
   const { duration, sound } = state.timerPreferences;
@@ -336,7 +341,7 @@ function library() {
   return heading("Exercise library","Tap a machine to see the exercise and add it to a workout.") +
     `<div class="panel"><label>Search exercises<input id="library-search" type="search" placeholder="Name, muscle or equipment" autocomplete="off"></label>
     <p class="muted" id="library-count" role="status">${EXERCISE_CATALOG.length} exercises</p></div>` +
-    '<div class="grid library-list">' + EXERCISE_CATALOG.map(e => `<details class="panel" data-library-search="${esc([e.name,e.muscles,"Technogym",e.equipment].join(" ").toLowerCase())}">
+    '<div class="grid library-list">' + EXERCISE_CATALOG.map(e => `<details class="panel" data-library-search="${esc([e.name,e.muscles,e.brand ?? "Technogym",e.equipment].join(" ").toLowerCase())}">
       <summary class="library-summary">${exercisePicture(e)}<strong>${esc(e.name)}</strong><span class="library-chevron" aria-hidden="true">▸</span></summary>
       <p class="muted">${esc(e.muscles)}</p>
       ${e.targets ? `<p class="muted">${esc(e.targets)}</p>` : ""}
@@ -478,6 +483,7 @@ function start(routine, { fromProgram = false, repeat = false, logDay = null } =
     if (fromProgram) {
       state.active.programId = state.coach.program.id;
       state.active.programStep = state.coach.program.completed;
+      if (state.coach.program.schedule) state.active.programDay=nextProgram().date;
     }
     state.active.exercises.forEach(e => e.sets.forEach(s => { s.done = false; }));
     persist();
@@ -506,7 +512,7 @@ function finish() {
   const plan = state.coach.program;
   if (plan && a.programId === plan.id && a.programStep === plan.completed) {
     plan.completed++;
-    plan.lastDay = localDay();
+    plan.lastDay = a.programDay ?? localDay();
   }
   if (a.id === LEG_ROUTINE_ID && !a.gym) {
     // Preserve the original app's carry-forward behavior for the legacy routine.
@@ -839,6 +845,7 @@ document.addEventListener("click", event=>{
   const row=Number(b.closest("[data-set]")?.dataset.set);
   switch (action) {
     case "start": return start(routine);
+    case "apply-weekly": return saveWeeklyRecommendation(id);
     case "dashboard-reset":
       state.dashboard=dashboardDefaults();
       notify(persist() ? "Dashboard defaults restored." : "Dashboard defaults restored for this tab.");

@@ -16,6 +16,7 @@ const validGym = gym => validGymRef(gym) && gym.name.trim() && between(gym.bar,0
 const validProgram = program => program && id(program.id) &&
   list(program.rotation,id,14) && program.rotation.length &&
   list(program.weekdays, value => whole(value,0,6),7) && program.weekdays.length &&
+  optional(program.schedule,schedule=>validWeekSchedule(schedule,program)) &&
   whole(program.completed,0,Number.MAX_SAFE_INTEGER) && nullable(program.lastDay,day);
 const validImportedWorkout = item => item && id(item.activity) && date(item.start) && date(item.end) &&
   Date.parse(item.end) >= Date.parse(item.start) && nullable(item.minutes, n=>between(n,0,100800)) &&
@@ -41,6 +42,7 @@ const workoutGymSnapshot = () => state.active?.gym ? {...state.active.gym,machin
 function nextProgram() {
   const plan = state.coach.program;
   if (!plan) return null;
+  const fixed = plan.schedule?.filter(([,id])=>findRoutine(id));
   const rotation = plan.rotation.map(findRoutine).filter(Boolean);
   if (!rotation.length) return null;
   const next = new Date();
@@ -48,14 +50,17 @@ function nextProgram() {
     const [year,month,dayOfMonth] = plan.lastDay.split("-").map(Number);
     next.setFullYear(year,month-1,dayOfMonth+1);
   }
-  while (!plan.weekdays.includes(next.getDay())) next.setDate(next.getDate()+1);
-  return {routine:rotation[plan.completed % rotation.length],date:localDay(next),rotation};
+  const days = fixed ? fixed.map(([weekday])=>weekday) : plan.weekdays;
+  if (!days.length) return null;
+  while (!days.includes(next.getDay())) next.setDate(next.getDate()+1);
+  const routine = fixed ? findRoutine(fixed.find(([weekday])=>weekday===next.getDay())[1]) : rotation[plan.completed % rotation.length];
+  return {routine,date:localDay(next),rotation};
 }
 function program() {
   const plan = state.coach.program;
   const next = nextProgram();
   const selected = plan?.weekdays ?? [1,3,5];
-  const order = plan?.rotation ?? [LEG_ROUTINE_ID,PUSH_ROUTINE_ID,PULL_ROUTINE_ID].filter(findRoutine);
+  const order = plan?.rotation ?? weeklyPlans.three.days.map(([,id])=>id).filter(findRoutine);
   const monday = new Date();
   monday.setDate(monday.getDate()-(monday.getDay()+6)%7);
   const completedThisWeek = plan ? state.history.filter(h=>h.programId===plan.id &&
@@ -63,12 +68,16 @@ function program() {
   return heading("Program","Choose your training days and the order your routines should repeat.") +
     `<div class="section-shortcuts">${link("calendar","Calendar")}</div>` +
     (next ? `<section class="panel feature"><h2>Next · ${esc(next.routine.name)}</h2><p>${esc(next.date)} · ${completedThisWeek}/${new Set(selected).size} program workouts this week</p>
-      <p class="muted">${next.rotation.map(r=>esc(r.name)).join(" → ")}</p>
+      <p class="muted">${plan.schedule ? plan.schedule.filter(([,id])=>findRoutine(id)).map(([weekday,id])=>
+        fullWeekdays[weekday]+" · "+esc(findRoutine(id).name)).join("<br>") : next.rotation.map(r=>esc(r.name)).join(" → ")}</p>
       <div class="row">${button("program-start",state.active ? "Continue unfinished workout" : "Start next program workout")}
       ${state.active ? "" : button("short-open","Short workout",idAttr(next.routine.id)+' data-program="true"')}</div></section>` : "") +
-    (state.routines.length ? `<form class="panel" id="program-form"><h2>Training rotation</h2>
-      <fieldset><legend>Training days</legend><div class="row weekdays">${weekdays.map((label,i)=>`<label><input type="checkbox" name="weekday" value="${i}" ${selected.includes(i) ? "checked" : ""}>${label}</label>`).join("")}</div></fieldset>
-      <p class="muted">Set the order below. Leave unused slots blank. Saving a different rotation starts it from the first workout.</p>
+    weeklyRecommendation() +
+    (state.routines.length ? `<form class="panel" id="program-form"><h2>Custom program</h2>
+      <label>Schedule style<select name="style"><option value="fixed" ${plan?.schedule || !plan ? "selected" : ""}>Fixed weekdays</option>
+        <option value="rotation" ${plan && !plan.schedule ? "selected" : ""}>Flexible rotation</option></select></label>
+      <fieldset><legend>Training days</legend><div class="row weekdays">${weekdayOrder.map(i=>`<label><input type="checkbox" name="weekday" value="${i}" ${selected.includes(i) ? "checked" : ""}>${weekdays[i]}</label>`).join("")}</div></fieldset>
+      <p class="muted">Fixed weekdays pair your selected days with the workouts below, Monday to Sunday. A flexible rotation picks up where you left off.</p>
       <div id="program-slots">${[...order,...Array(Math.max(0,3-order.length)).fill("")].map((key,i)=>programSlot(key,i+1)).join("")}</div>
       <div class="row"><button type="submit" class="primary">Save program</button>${button("program-slot","Add slot")}${plan ? button("program-clear","Remove program",'class="danger"') : ""}</div>
     </form>` : empty("Create or restore a routine in Workouts to start a program."));
@@ -79,11 +88,17 @@ function programSlot(key, slot) {
 function saveProgram(form) {
   const inputs = new FormData(form);
   const rotation = inputs.getAll("routine").filter(findRoutine);
-  const days = [...new Set(inputs.getAll("weekday").map(Number))].sort((a,b)=>a-b);
+  const selected = inputs.getAll("weekday").map(Number);
+  const days = weekdayOrder.filter(day=>selected.includes(day));
+  const fixed = inputs.get("style")==="fixed";
+  if (fixed && days.length!==rotation.length) return notify("For fixed weekdays, choose one workout for each selected day.");
+  const schedule = fixed ? days.map((weekday,index)=>[weekday,rotation[index]]) : undefined;
   const previous = state.coach.program;
-  const sameOrder = JSON.stringify(previous?.rotation) === JSON.stringify(rotation);
+  const sameOrder = JSON.stringify(previous?.rotation) === JSON.stringify(rotation) &&
+    JSON.stringify(previous?.schedule) === JSON.stringify(schedule);
   const plan = {id:sameOrder ? previous.id : uid(), rotation,weekdays:days,
-    completed:sameOrder ? previous.completed : 0,lastDay:sameOrder ? previous.lastDay : null};
+    completed:sameOrder ? previous.completed : 0,lastDay:sameOrder ? previous.lastDay : null,
+    ...(schedule ? {schedule} : {})};
   if (!validProgram(plan)) return notify("Choose at least one workout and one training day.");
   state.coach.program = plan;
   notify(persist() ? "Program saved." : "Program kept in this tab.");

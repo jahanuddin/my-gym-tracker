@@ -62,4 +62,36 @@ const PULL_MACHINES = [
     targets: "3 sets · 10–12 reps", cue: "Use the low pulley. Keep your elbows near your sides and lower the bar slowly without rocking back."
   }
 ];
-const EXERCISE_CATALOG = [...PLAN, ...PUSH_MACHINES, ...PULL_MACHINES];
+
+const ARM_EXERCISES = [
+  {
+    id: "ez-bar-biceps-curl", name: "EZ-bar curl", equipment: "EZ bar", brand: "", muscles: "Biceps", rest: 75,
+    sets: [[0,10],[0,10]], targets: "2 sets · 8–12 reps",
+    cue: "Keep the elbows near your sides and lower the bar under control. Log the total weight, including the bar."
+  },
+  {
+    id: "cable-rope-triceps-pushdown", name: "Rope triceps pushdown · Cable Station 4", equipment: "Cable station",
+    muscles: "Triceps", rest: 75, sets: [[0,12],[0,12]], targets: "2 sets · 10–15 reps",
+    cue: "Clip the rope to the high pulley. Keep your elbows near your sides and straighten your arms without leaning onto the rope."
+  },
+  {
+    id: "dumbbell-hammer-curl", name: "Dumbbell hammer curl", equipment: "Dumbbells", brand: "", muscles: "Biceps", rest: 75,
+    sets: [[0,12],[0,12]], targets: "2 sets · 10–12 reps",
+    cue: "Keep your palms facing each other and avoid swinging. Log the weight of one dumbbell."
+  },
+  {
+    id: "dumbbell-overhead-triceps-extension", name: "Overhead dumbbell triceps extension", equipment: "Dumbbell", brand: "",
+    muscles: "Triceps", rest: 75, sets: [[0,12],[0,12]], targets: "2 sets · 10–12 reps",
+    cue: "Hold one dumbbell securely with both hands, keep your ribs down and bend your elbows through a comfortable range."
+  },
+  {
+    id: "cable-rope-overhead-triceps-extension", name: "Overhead rope triceps extension · Cable Station 4",
+    equipment: "Cable station", muscles: "Triceps", rest: 75, sets: [[0,12],[0,12]], targets: "2 sets · 10–15 reps",
+    cue: "Use a staggered stance with a rope. Keep your upper arms steady and extend the elbows without arching your back."
+  }
+];
+const ARM_ROUTINE_EXERCISES = [
+  ARM_EXERCISES[0], ARM_EXERCISES[1], ARM_EXERCISES[2], ARM_EXERCISES[3],
+  {...PULL_MACHINES[3],sets:[[0,12],[0,12]]}, ARM_EXERCISES[4]
+];
+const EXERCISE_CATALOG = [...PLAN, ...PUSH_MACHINES, ...PULL_MACHINES, ...ARM_EXERCISES];

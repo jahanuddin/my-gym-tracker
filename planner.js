@@ -163,7 +163,13 @@ function calendarView() {
     const values=planByDay.get(plan.day) ?? [];
     values.push(planName(plan)); planByDay.set(plan.day,values);
   }
-  if (next && !planByDay.has(next.date)) planByDay.set(next.date,[esc(next.routine.name)+" · Program"]);
+  if (state.coach.program?.schedule) {
+    for (let index=1;index<=count;index++) {
+      const key=yearMonth+"-"+String(index).padStart(2,"0");
+      const workout=fixedWorkoutOn(key);
+      if (workout && !planByDay.has(key)) planByDay.set(key,[esc(workout.name)+" · Program"]);
+    }
+  } else if (next && !planByDay.has(next.date)) planByDay.set(next.date,[esc(next.routine.name)+" · Program"]);
   const completed=historyByDay.get(selected) ?? [], plans=planByDay.get(selected) ?? [];
   return heading("Calendar")+`<section class="panel"><div class="row between">
     ${button("calendar-prev","‹",'aria-label="Previous month"')}<h2>${esc(monthLabel(first))}</h2>${button("calendar-next","›",'aria-label="Next month"')}</div>
