@@ -54,7 +54,7 @@ function focusPanel(workout) {
   const ref=EXERCISE_CATALOG.find(item=>item.id===exercise.key);
   const previous=comparableSet(set,row,exercise.sets,last?.exercise.sets);
   return `<section class="panel feature" data-exercise="${index}">
-    <div class="row">${exercisePicture(ref)}<div><h2>${esc(exercise.name)}</h2>
+    <div class="row">${exercisePicture(ref,true)}<div><h2>${esc(exercise.name)}</h2>
     <p class="muted">Set ${row+1} of ${exercise.sets.length} · ${setTypes[set.type]}${sideOf(set)==="both" ? "" : " · "+sideNames[sideOf(set)]}</p></div></div>
     ${exercise.settings ? `<p class="muted">Setup · ${esc(exercise.settings)}</p>` : ""}
     ${exercise.notes ? `<p class="muted">Exercise notes · ${esc(exercise.notes)}</p>` : ""}

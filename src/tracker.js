@@ -103,7 +103,7 @@ function exerciseCard(e,i,mode,length) {
   const canSaveSwap = !building && templateExerciseIndex(state.active,e) >= 0;
   const editIdentity = building || (!reference && !e.sets.some(s => s.done));
   return `<article class="panel" data-exercise="${i}"><div class="row">
-    ${exercisePicture(reference)}
+    ${exercisePicture(reference,true)}
     <div><h3>${esc(e.name || "New exercise")}</h3><small>${esc([e.muscle,e.equipment].filter(Boolean).join(" · "))}</small></div>
     ${!building ? button("exercise-rest","Rest") : ""}</div>
     ${!building && !state.active.logDay ? `<p class="muted" data-rest-explanation>${restExplanation(e)}</p>` : ""}
@@ -311,7 +311,7 @@ function settings() {
   <div class="section-shortcuts">${link("gyms","Gym profiles")}${link("apple","Apple workouts")}${link("recovery","Recovery records")}${link("photos","Progress photos")}</div></section>
   <section class="panel"><h2>Install on iPhone</h2><p>In Safari, open Share and choose Add to Home Screen. Open the tracker online once from the Home Screen to prepare offline use.</p>
   <p class="muted">On a new installation, restore a private JSON backup if your history is missing.</p></section>
-  <p class="muted">Version 2.8</p>`;
+  <p class="muted">Version 2.8.1</p>`;
 }
 function restSettings(showSound = false) {
   const { duration, sound, vibrateRest, vibrateSets } = state.timerPreferences;
@@ -333,7 +333,13 @@ function restDurationHint(duration) {
   return duration === null ? "By exercise. A custom set rest takes priority. The bottom button starts a 1:30 rest." :
     "Workout override · " + clock(duration) + ". Applies to each new rest.";
 }
-function exercisePicture(reference) {
+function exercisePicture(reference,expandable=false) {
+  const guide=reference && exerciseGuides[reference.id];
+  if (guide) {
+    const thumb=`<img class="exercise-photo exercise-guide-thumb" src="${exerciseGuidePath(reference.id)}" alt="" width="74" height="70" loading="lazy">`;
+    return expandable ? button("exercise-guide",thumb,
+      `${idAttr(reference.id)} class="exercise-guide-button" aria-label="View form for ${esc(reference.name)}" aria-haspopup="dialog"`) : thumb;
+  }
   if (reference?.photo) {
     return `<img class="exercise-photo" src="${reference.photo}" alt="${esc(reference.name)} machine reference">`;
   }
@@ -341,6 +347,36 @@ function exercisePicture(reference) {
     return `<span class="exercise-photo machine-picture machine-${reference.illustration}" aria-hidden="true"></span>`;
   }
   return "";
+}
+function exerciseGuideFigure(reference) {
+  const guide=exerciseGuides[reference.id];
+  if (!guide) return "";
+  const credit=exerciseGuideCredits[guide.credit];
+  const description=guide.description ?? reference.name+" shown in two positions.";
+  const credits=credit ? `<small><a href="${esc(guide.source)}" target="_blank" rel="noopener noreferrer">${esc(credit[0])}</a> ·
+    <a href="https://creativecommons.org/licenses/${credit[1]}/" target="_blank" rel="noopener noreferrer">CC ${credit[1].toUpperCase().replace("/"," ")}</a> · Adapted for display</small>` : "";
+  return `<figure class="exercise-guide-figure">
+    <img src="${exerciseGuidePath(reference.id)}" alt="${esc(description)}" loading="lazy">
+    ${guide.note || credits ? `<figcaption>${guide.note ? `<span>${esc(guide.note)}</span>` : ""}${credits}</figcaption>` : ""}
+    </figure>`;
+}
+function showExerciseGuide(id) {
+  const reference=EXERCISE_CATALOG.find(item=>item.id===id);
+  if (!reference || !exerciseGuides[id]) return;
+  const dialog=$("exercise-guide");
+  if (dialog.open) return;
+  $("exercise-guide-title").textContent=reference.name;
+  $("exercise-guide-content").innerHTML=exerciseGuideFigure(reference)+`<p>${esc(reference.cue)}</p>`;
+  if (typeof dialog.showModal==="function") dialog.showModal();
+  else {
+    dialog.setAttribute("open","");
+    dialog.querySelector("button").focus();
+  }
+}
+function closeExerciseGuide() {
+  const dialog=$("exercise-guide");
+  if (typeof dialog.close==="function") dialog.close();
+  else dialog.removeAttribute("open");
 }
 function library() {
   const logged = new Set(state.history.flatMap(session =>
@@ -350,11 +386,12 @@ function library() {
     ...state.routines.map(r => ["routine:" + r.id, r.name]),
     ["new", "New routine"]
   ];
-  return heading("Exercise library","Tap a machine to see the exercise and add it to a workout.") +
+  return heading("Exercise library","Tap an exercise to see its guide and add it to a workout.") +
     `<div class="panel"><label>Search exercises<input id="library-search" type="search" placeholder="Name, muscle or equipment" autocomplete="off"></label>
     <p class="muted" id="library-count" role="status">${EXERCISE_CATALOG.length} exercises</p></div>` +
     '<div class="grid library-list">' + EXERCISE_CATALOG.map(e => `<details class="panel" data-library-search="${esc([e.name,e.muscles,e.brand ?? "Technogym",e.equipment].join(" ").toLowerCase())}">
       <summary class="library-summary">${exercisePicture(e)}<strong>${esc(e.name)}</strong><span class="library-chevron" aria-hidden="true">▸</span></summary>
+      ${exerciseGuideFigure(e)}
       <p class="muted">${esc(e.muscles)}</p>
       ${e.targets ? `<p class="muted">${esc(e.targets)}</p>` : ""}
       <p>${esc(e.cue)}</p>
@@ -888,6 +925,8 @@ document.addEventListener("click", event=>{
   const exercise=current?.exercises[index];
   const row=Number(b.closest("[data-set]")?.dataset.set);
   switch (action) {
+    case "exercise-guide": return showExerciseGuide(id);
+    case "close-exercise-guide": return closeExerciseGuide();
     case "start": return start(routine);
     case "storage-persist": return showStorageProtection(true);
     case "backup-snooze":

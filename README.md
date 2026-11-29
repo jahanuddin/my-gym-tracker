@@ -38,3 +38,7 @@ No build step is required. Run `python3 -m http.server 8000 --bind 127.0.0.1` fr
 - Import workout summaries under **Progress → Recovery → Apple workouts**. Use `export.xml` or a Shortcut JSON or CSV file. Heart rate and active energy are shown when present in the file.
 - Open **Progress → AI review** to ask about a logged lift in plain language. The app calculates answers locally and can prepare an optional summary for you to review and share.
 - To move workouts to another device, export a JSON backup, save it in Files, and restore it in Settings on the other device. You can use a folder you already sync through iCloud Drive or Google Drive. See the [optional Supabase schema](supabase/README.md) for future cloud sync setup.
+
+## Exercise pictures
+
+Tap a new exercise thumbnail during a workout to open the form guide. The exercise library also shows the guide when you open an exercise. The pictures work offline after the app updates. [See image credits and licences](assets/exercise-guides/README.md).

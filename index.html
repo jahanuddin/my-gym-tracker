@@ -12,6 +12,7 @@
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <link rel="stylesheet" href="src/theme.css">
   <script defer src="src/exercises.js"></script>
+  <script defer src="src/exercise-guides.js"></script>
   <script defer src="src/coach.js"></script>
   <script defer src="src/data.js"></script>
   <script defer src="src/weekly.js"></script>
@@ -58,6 +59,13 @@
       <button data-action="timer-stop" hidden>Skip rest</button>
     </div>
   </aside>
+  <dialog id="exercise-guide" aria-labelledby="exercise-guide-title">
+    <div class="row between exercise-guide-heading">
+      <h2 id="exercise-guide-title"></h2>
+      <button type="button" data-action="close-exercise-guide" autofocus>Close</button>
+    </div>
+    <div id="exercise-guide-content"></div>
+  </dialog>
   <input type="file" id="apple-file" accept=".xml,.json,.csv,application/xml,application/json,text/csv" hidden>
   <input type="file" id="csv-file" accept=".csv,text/csv" hidden>
   <input type="file" id="backup-file" accept=".json,application/json" hidden>
