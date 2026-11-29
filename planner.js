@@ -7,7 +7,7 @@ let calendarDay = null;
 let calendarMonth = null;
 const dashboardCards = [
   ["today","Today’s workout"],["metrics","Workout totals"],["weekly","Weekly training"],
-  ["upcoming","Upcoming workouts"],["recent","Recent activity"],["records","Personal records"],
+  ["upcoming","Upcoming workouts"],["recent","Recent activity"],["records","Recent PRs"],
   ["recovery","Recovery check-in"]
 ];
 const dashboardDefaults = () => ({visible:dashboardCards.slice(0,6).map(([key])=>key),first:"today"});
@@ -40,9 +40,14 @@ function dashboardLayout(cards) {
 }
 
 function focusPanel(workout) {
-  const available=workout.exercises.map((exercise,index)=>({exercise,index})).filter(item=>item.exercise.sets.some(s=>!s.done));
+  const indexed=workout.exercises.map((exercise,index)=>({exercise,index}));
+  const available=indexed.filter(item=>!item.exercise.skipped && item.exercise.sets.some(s=>!s.done));
+  const skipped=indexed.filter(item=>item.exercise.skipped);
+  const undo=skipped.length ? `<section class="panel"><h2>Skipped exercises</h2>
+    ${skipped.map(({exercise,index})=>`<div class="item row between"><span>${esc(exercise.name)}</span>
+    ${button("unskip-exercise","Undo skip",`data-index="${index}" aria-label="Undo skip for ${esc(exercise.name)}"`)}</div>`).join("")}</section>` : "";
   const current=available.find(item=>item.index===focusExercise) || available[0];
-  if (!current) return `<section class="panel"><h2>All sets logged</h2><p>Save the session below.</p></section>`;
+  if (!current) return `<section class="panel"><h2>No sets left in this workout</h2><p>Save the session below.</p></section>`+undo;
   const {exercise,index}=current;
   const row=exercise.sets.findIndex(s=>!s.done), set=exercise.sets[row];
   const last=latestExercise(state.history,exerciseKey(exercise));
@@ -52,13 +57,17 @@ function focusPanel(workout) {
     <div class="row">${exercisePicture(ref)}<div><h2>${esc(exercise.name)}</h2>
     <p class="muted">Set ${row+1} of ${exercise.sets.length} · ${setTypes[set.type]}${sideOf(set)==="both" ? "" : " · "+sideNames[sideOf(set)]}</p></div></div>
     ${exercise.settings ? `<p class="muted">${esc(exercise.settings)}</p>` : ""}
-    <p class="muted">${previous?.done ? "Last time · "+loadLabel(previous) : "No matching set logged yet."}</p>
-    <div data-set="${row}"><div class="fields">
+    ${workout.logDay ? "" : `<div data-target-preview>${targetPreview(exercise)}</div>`}
+    <div data-set="${row}"><p class="muted">${previous?.done ? "Last time · "+loadLabel(previous) : "No matching set logged yet."}</p>
+    <div class="fields">
       ${set.minutes===null ? numeric("Weight (kg)","weight",set.weight,0,1000,"any")+numeric("Reps","reps",set.reps,1,200) :
         numeric("Cardio time (min)","minutes",set.minutes,0.1,1440,"any")}
       ${numeric("RIR","rir",set.rir,0,10)}${numeric("RPE","rpe",set.rpe,1,10,"any")}
-      </div>${button("tick","Log set",'class="primary focus-log"')}</div>
-    ${select("Jump to exercise","focus-exercise",String(index),available.map(item=>[String(item.index),item.exercise.name]))}</section>`;
+      </div>${workout.logDay ? "" : `<p class="muted" data-rest-explanation>${restExplanation(exercise,set)}</p>`}
+      <div class="row focus-actions">${button("tick","Log set",'class="primary focus-log"')}
+      ${previousSetInExercise(exercise,row) ? button("repeat-set","Repeat last set") : ""}</div></div>
+    ${select("Jump to exercise","focus-exercise",String(index),available.map(item=>[String(item.index),item.exercise.name]))}
+    <p>${button("skip-exercise","Skip exercise")}</p></section>`+undo;
 }
 
 function shortRoutine(routine, minutes, restOverride) {
@@ -173,6 +182,7 @@ function calendarView() {
   const completed=historyByDay.get(selected) ?? [], plans=planByDay.get(selected) ?? [];
   return heading("Calendar")+`<section class="panel"><div class="row between">
     ${button("calendar-prev","‹",'aria-label="Previous month"')}<h2>${esc(monthLabel(first))}</h2>${button("calendar-next","›",'aria-label="Next month"')}</div>
+    <label>Go to date<input type="date" data-field="calendar-jump" value="${esc(selected)}"></label>
     <div class="calendar-grid">${[...weekdays.slice(1),weekdays[0]].map(d=>`<span class="muted">${d}</span>`).join("")}
       ${Array((first.getDay()+6)%7).fill("<span></span>").join("")}
       ${Array.from({length:count},(_,index)=>{

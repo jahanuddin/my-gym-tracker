@@ -208,9 +208,14 @@ function saveWorkoutCSV(form) {
     additions.push(workout);
   }
   if (!additions.length) return notify("There are no new workouts in this file.");
-  const pending=state.history;
+  const pending=state.history, backupBefore={...state.backup};
   state.history=[...additions,...pending];
-  if (!persist()) {state.history=pending;return notify("Import could not be saved. Existing workouts were kept.");}
+  noteWorkoutChange();
+  if (!persist()) {
+    state.history=pending;
+    state.backup=backupBefore;
+    return notify("Import could not be saved. Existing workouts were kept.");
+  }
   csvPreview=null;
   notify(additions.length+" workouts imported.");
   go("analytics");
@@ -231,25 +236,47 @@ function localProgressReview(history) {
     const day=localDay(new Date(session.date));
     return day>=firstDay && day<=today;
   });
-  const newer=new Map(), compared=new Set(), matches=[];
+  const lifts=new Map();
   for (const session of recent) {
     const entries=new Map();
     for (const exercise of session.exercises) for (const set of exercise.sets) {
       if (!strengthSet(set) || set.weight<=0) continue;
-      const lift=JSON.stringify([exerciseKey(exercise), sideOf(set)]);
-      const key=JSON.stringify([lift,set.reps]);
-      const name=exerciseName(exercise)+(sideOf(set)==="both" ? "" : " · "+sideNames[sideOf(set)]);
-      if (set.weight>(entries.get(key)?.weight ?? 0)) entries.set(key,{lift,name,reps:set.reps,weight:set.weight});
+      const side=sideOf(set), key=JSON.stringify([exerciseKey(exercise),side]);
+      if (!entries.has(key)) entries.set(key,{exercise,side,sets:new Map()});
+      const series=entries.get(key).sets;
+      if (set.weight>(series.get(set.reps)?.weight ?? 0)) series.set(set.reps,set);
     }
     for (const [key,entry] of entries) {
-      if (compared.has(entry.lift)) continue;
-      if (!newer.has(key)) newer.set(key,entry);
-      else {
-        matches.push({...newer.get(key),previous:entry.weight});
-        compared.add(entry.lift);
-        if (matches.length>=5) return matches;
-      }
+      if (!lifts.has(key)) lifts.set(key,[]);
+      if (lifts.get(key).length<3) lifts.get(key).push(entry);
     }
+  }
+  const matches=[];
+  for (const entries of lifts.values()) {
+    if (entries.length<2) continue;
+    const [latest,before,earlier]=entries;
+    const choices=[...latest.sets.values()].filter(set=>before.sets.has(set.reps))
+      .sort((a,b)=>b.weight-a.weight || b.reps-a.reps);
+    const last=choices[0];
+    if (!last) continue;
+    const prior=before.sets.get(last.reps), oldest=earlier?.sets.get(last.reps);
+    const steady=oldest?.weight===last.weight && prior.weight===last.weight;
+    let guidance="";
+    if (steady) {
+      const available=[last,prior,oldest].every(set=>(set.rir!==null || set.rpe!==null) &&
+        (set.rir===null || set.rir>=2) && (set.rpe===null || set.rpe<=8));
+      const highEffort=[last,prior,oldest].some(set=>(set.rir!==null && set.rir<=1) || (set.rpe!==null && set.rpe>8));
+      const range=parseRepRange(latest.exercise.repRange);
+      const increment=latest.exercise.increment;
+      guidance=available && range && last.reps>=range[1] && increment && increment<=Math.min(last.weight*0.05,2.5) && last.weight+increment<=1000 ?
+        "You logged effort in reserve. Consider the next "+fmt(increment)+" kg increment." :
+        available ? "You logged effort in reserve. Try one more rep if it fits your target, or confirm the smallest available load increase." :
+        highEffort ? "Some sets were logged as hard. Keep this load for now and review how you recover before increasing it." :
+        "Record reps in reserve or effort on the next session before deciding whether to increase.";
+    }
+    matches.push({name:exerciseName(latest.exercise)+(latest.side==="both" ? "" : " · "+sideNames[latest.side]),
+      reps:last.reps,weight:last.weight,previous:prior.weight,steady,guidance});
+    if (matches.length>=5) break;
   }
   return matches;
 }
@@ -265,7 +292,9 @@ function aiAnalysis() {
   return heading("AI analysis","Choose a question, preview your workout summary, then copy it into ChatGPT.")+
     `<section class="panel"><h2>Progress at a glance</h2><p class="muted">Calculated on this device from the last 90 days. Compares the same exercise, gym, side and rep count.</p>
       ${recent.length ? recent.map(row=>`<div class="item"><strong>${esc(row.name)}</strong>
-        <p>${fmt(row.previous)} → ${fmt(row.weight)} kg × ${row.reps}</p></div>`).join("") :
+        <p>${row.steady ? fmt(row.weight)+" kg × "+row.reps+" in three comparable sessions." :
+          fmt(row.previous)+" → "+fmt(row.weight)+" kg × "+row.reps}</p>
+        ${row.guidance ? `<p class="muted">${esc(row.guidance)}</p>` : ""}</div>`).join("") :
         empty("Log the same exercise and rep count in two workouts to see a comparison here.")}</section>
     <form class="panel" id="ai-form"><h2>Build your summary</h2>
     <label>What would you like help with?<select name="goal">${Object.entries(aiGoals).map(([key,goal])=>`<option value="${key}">${goal.name}</option>`).join("")}</select></label>
@@ -274,7 +303,7 @@ function aiAnalysis() {
       <div class="fields" id="ai-custom-dates" hidden><label>From<input name="from" type="date"></label><label>To<input name="to" type="date"></label></div>
       <label class="backup-option"><input type="checkbox" name="notes">Include workout and exercise notes</label>
       <label class="backup-option"><input type="checkbox" name="private">Include recovery check-ins and Apple workout summaries</label>
-      <p class="muted">For a recovery review, you can choose to include your private check-ins. Review the preview before sharing.</p>
+      <p class="muted">The preview is built on this device. ChatGPT receives the text you choose to paste and submit there. Review it before sharing.</p>
       <button type="submit" class="primary">Preview summary</button></form><div id="ai-output">${aiResults()}</div>`;
 }
 function aiResults() {

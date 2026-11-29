@@ -59,12 +59,12 @@ function withPresets(saved) {
   return result;
 }
 const emptyTimer = () => ({ deadline: 0, remaining: null, name: "" });
-const defaultTimerPreferences = () => ({ duration: null, sound: false });
+const defaultTimerPreferences = () => ({ duration: null, sound: false, keepAwake:false });
 function freshState() {
   return withPresets({
     version: 2, theme: "dark", routines: [legRoutine()], history: [], plans: [],
     deleted: emptyDeleted(), active: null, timer: emptyTimer(), timerPreferences: defaultTimerPreferences(),
-    coach: emptyCoach(), dashboard: dashboardDefaults()
+    coach: emptyCoach(), dashboard: dashboardDefaults(), backup:initialBackup()
   });
 }
 const between = (v, min, max) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
@@ -94,6 +94,7 @@ function migrate(old) {
   result.history = old.history.map(h => ({
     id: h.id, date: h.date, name: "Leg day", duration: null, notes: "", exercises: legExercises(h.sets)
   }));
+  result.backup=migratedBackup(result.history);
   if (between(old.deadline, 0, 8640000000000000)) {
     result.timer = { ...emptyTimer(), deadline: old.deadline, name: text(old.timerName) ? old.timerName : "" };
   }
@@ -106,7 +107,7 @@ const validSet = s => s && Object.prototype.hasOwnProperty.call(setTypes, s.type
 const validExercise = e => e && id(e.key) && text(e.name) && e.name.trim() && text(e.muscle) &&
   text(e.equipment) && whole(e.rest, 0, 3600) && text(e.settings) && text(e.notes, 2000) &&
   optional(e.gym,validGymRef) && optional(e.swappedFrom,id) && optional(e.repRange,v=>v==="" || Boolean(parseRepRange(v))) &&
-  optional(e.shortPriority,value=>["auto","keep","optional"].includes(value)) &&
+  optional(e.shortPriority,value=>["auto","keep","optional"].includes(value)) && optional(e.skipped,value=>typeof value==="boolean") &&
   text(e.superset, 40) && (e.increment === undefined || nullable(e.increment, v => between(v, 0.01, 100))) && nullable(e.difficulty, v => whole(v, 1, 5)) && list(e.sets, validSet, 100) && e.sets.length;
 const validRoutine = r => r && optional(r.gym,validGymRef) && id(r.id) && text(r.name) && r.name.trim() && text(r.kind) &&
   list(r.exercises, validExercise, 100) && r.exercises.length;
@@ -123,7 +124,8 @@ function readState(raw) {
       !list(raw.routines, validRoutine, 500) ||
       new Set(raw.routines.map(r => r.id)).size !== raw.routines.length ||
       !list(raw.history, validSession, Infinity) || !list(raw.plans, validPlan, 5000) ||
-      (raw.deleted !== undefined && !validDeleted(raw.deleted)) || !optional(raw.coach,validCoach) || !optional(raw.dashboard,validDashboard) ||
+      (raw.deleted !== undefined && !validDeleted(raw.deleted)) || !optional(raw.coach,validCoach) ||
+      !optional(raw.dashboard,validDashboard) || !optional(raw.backup,validBackup) ||
       !nullable(raw.active, a => validRoutine(a) && text(a.notes, 2000) &&
         optional(a.programId,id) && optional(a.programStep,n=>whole(n,0,Number.MAX_SAFE_INTEGER)) && optional(a.programDay,day) &&
         optional(a.focus,value=>typeof value==="boolean") &&
@@ -132,13 +134,14 @@ function readState(raw) {
       !between(raw.timer?.deadline, 0, 8640000000000000) || !text(raw.timer.name) ||
       (raw.timer.remaining !== undefined && !nullable(raw.timer.remaining, v => between(v, 1, 3600000))) ||
       (raw.timerPreferences !== undefined && !(raw.timerPreferences &&
-        nullable(raw.timerPreferences.duration, v => whole(v, 15, 600)) && typeof raw.timerPreferences.sound === "boolean"))) {
+        nullable(raw.timerPreferences.duration, v => whole(v, 15, 600)) && typeof raw.timerPreferences.sound === "boolean" &&
+        optional(raw.timerPreferences.keepAwake,value=>typeof value==="boolean")))) {
     throw new Error("Invalid version 2 backup");
   }
   return withPresets({
     ...raw, deleted: raw.deleted ?? emptyDeleted(), timer: { ...emptyTimer(), ...raw.timer },
-    timerPreferences: raw.timerPreferences ?? defaultTimerPreferences(), coach:{...emptyCoach(),...raw.coach},
-    dashboard: raw.dashboard ?? dashboardDefaults()
+    timerPreferences:{...defaultTimerPreferences(),...raw.timerPreferences}, coach:{...emptyCoach(),...raw.coach},
+    dashboard:raw.dashboard ?? dashboardDefaults(), backup:raw.backup ?? migratedBackup(raw.history)
   });
 }
 
