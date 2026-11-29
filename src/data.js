@@ -4,7 +4,7 @@ const LEGACY_KEY = "my-gym-tracker-v1";
 const KEY = "my-gym-tracker-v2";
 const copy = value => JSON.parse(JSON.stringify(value));
 const uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
-const setTypes = { working:"Working", warmup:"Warm-up", superset:"Superset", drop:"Drop set", failure:"Failure", amrap:"AMRAP" };
+const setTypes = { working:"Working", warmup:"Warm-up", superset:"Superset", drop:"Drop set", failure:"Failure", amrap:"AMRAP", circuit:"Circuit" };
 const groups = ["Quadriceps", "Glutes", "Hamstrings", "Adductors", "Calves", "Chest", "Back", "Shoulders", "Triceps", "Biceps", "Arms", "Core", "Cardio"];
 const legacyGroups = ["Quadriceps, Glutes", "Quadriceps", "Hamstrings", "Adductors", "Glutes", "Calves"];
 const setRow = (weight = 0, reps = 10) => ({ type: "working", weight, reps, rest: null, minutes: null, rir: null, rpe: null, done: false });
@@ -59,10 +59,10 @@ function withPresets(saved) {
   return result;
 }
 const emptyTimer = () => ({ deadline: 0, remaining: null, name: "" });
-const defaultTimerPreferences = () => ({ duration: null, sound: false, keepAwake:false });
+const defaultTimerPreferences = () => ({ duration: null, sound: false, keepAwake:false, vibrateRest:false, vibrateSets:false });
 function freshState() {
   return withPresets({
-    version: 2, theme: "dark", routines: [legRoutine()], history: [], plans: [],
+    version: 2, theme: "dark", unit:"kg", accent:"lime", routines: [legRoutine()], history: [], plans: [],
     deleted: emptyDeleted(), active: null, timer: emptyTimer(), timerPreferences: defaultTimerPreferences(),
     coach: emptyCoach(), dashboard: dashboardDefaults(), backup:initialBackup(), weeklyGoal:3
   });
@@ -108,7 +108,7 @@ const validExercise = e => e && id(e.key) && text(e.name) && e.name.trim() && te
   text(e.equipment) && whole(e.rest, 0, 3600) && text(e.settings) && text(e.notes, 2000) &&
   optional(e.gym,validGymRef) && optional(e.swappedFrom,id) && optional(e.repRange,v=>v==="" || Boolean(parseRepRange(v))) &&
   optional(e.shortPriority,value=>["auto","keep","optional"].includes(value)) && optional(e.skipped,value=>typeof value==="boolean") &&
-  text(e.superset, 40) && (e.increment === undefined || nullable(e.increment, v => between(v, 0.01, 100))) && nullable(e.difficulty, v => whole(v, 1, 5)) && list(e.sets, validSet, 100) && e.sets.length;
+  text(e.superset, 40) && optional(e.circuit,group=>text(group,40)) && (e.increment === undefined || nullable(e.increment, v => between(v, 0.01, 100))) && nullable(e.difficulty, v => whole(v, 1, 5)) && list(e.sets, validSet, 100) && e.sets.length;
 const validRoutine = r => r && optional(r.gym,validGymRef) && id(r.id) && text(r.name) && r.name.trim() && text(r.kind) &&
   list(r.exercises, validExercise, 100) && r.exercises.length;
 const validSession = h => h && optional(h.programId,id) && optional(h.gym,validGymRef) && id(h.id) && date(h.date) && text(h.name) && text(h.notes, 2000) &&
@@ -126,6 +126,9 @@ function readState(raw) {
       !list(raw.history, validSession, Infinity) || !list(raw.plans, validPlan, 5000) ||
       (raw.deleted !== undefined && !validDeleted(raw.deleted)) || !optional(raw.coach,validCoach) ||
       !optional(raw.dashboard,validDashboard) || !optional(raw.backup,validBackup) ||
+      !optional(raw.unit,unit=>["kg","lb"].includes(unit)) ||
+      !optional(raw.accent,accent=>["lime","blue","amber"].includes(accent)) ||
+      !optional(raw.muscleGoal,validMuscleGoal) ||
       !optional(raw.weeklyGoal,goal=>whole(goal,1,7)) ||
       !nullable(raw.active, a => validRoutine(a) && text(a.notes, 2000) &&
         optional(a.programId,id) && optional(a.programStep,n=>whole(n,0,Number.MAX_SAFE_INTEGER)) && optional(a.programDay,day) &&
@@ -136,11 +139,11 @@ function readState(raw) {
       (raw.timer.remaining !== undefined && !nullable(raw.timer.remaining, v => between(v, 1, 3600000))) ||
       (raw.timerPreferences !== undefined && !(raw.timerPreferences &&
         nullable(raw.timerPreferences.duration, v => whole(v, 15, 600)) && typeof raw.timerPreferences.sound === "boolean" &&
-        optional(raw.timerPreferences.keepAwake,value=>typeof value==="boolean")))) {
+        ["keepAwake","vibrateRest","vibrateSets"].every(key=>optional(raw.timerPreferences[key],value=>typeof value==="boolean"))))) {
     throw new Error("Invalid version 2 backup");
   }
   return withPresets({
-    ...raw, deleted: raw.deleted ?? emptyDeleted(), timer: { ...emptyTimer(), ...raw.timer },
+    ...raw, unit:raw.unit ?? "kg", accent:raw.accent ?? "lime", deleted: raw.deleted ?? emptyDeleted(), timer: { ...emptyTimer(), ...raw.timer },
     timerPreferences:{...defaultTimerPreferences(),...raw.timerPreferences}, coach:{...emptyCoach(),...raw.coach},
     dashboard:raw.dashboard ?? dashboardDefaults(), backup:raw.backup ?? migratedBackup(raw.history), weeklyGoal:raw.weeklyGoal ?? 3
   });

@@ -2,7 +2,7 @@
 
 const workoutSections = [["workouts","Routines"],["program","Program"],["library","Exercise library"],["gyms","Gym profiles"]];
 const progressSections = [["stats","Stats"],["calendar","Calendar"],["analytics","History"],["recovery","Recovery"],["ai","AI review"]];
-const sectionAliases = {deleted:"workouts",muscles:"stats",apple:"recovery",csv:"analytics"};
+const sectionAliases = {deleted:"workouts",setup:"program",muscles:"stats",apple:"recovery",weight:"recovery",photos:"recovery",csv:"analytics"};
 const sectionFor = route => sectionAliases[route] ?? route;
 function mainSection(route) {
   const section=sectionFor(route);

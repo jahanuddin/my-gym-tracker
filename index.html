@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#111713">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,13 +16,17 @@
   <script defer src="src/data.js"></script>
   <script defer src="src/weekly.js"></script>
   <script defer src="src/training.js"></script>
+  <script defer src="src/progress-photos.js"></script>
   <script defer src="src/recovery.js"></script>
   <script defer src="src/planner.js"></script>
   <script defer src="src/workout-files.js"></script>
+  <script defer src="src/training-questions.js"></script>
   <script defer src="src/ai-review.js"></script>
   <script defer src="src/navigation.js"></script>
   <script defer src="src/browser-storage.js"></script>
   <script defer src="src/workout-controls.js"></script>
+  <script defer src="src/program-templates.js"></script>
+  <script defer src="src/units.js"></script>
   <script defer src="src/training-records.js"></script>
   <script defer src="src/tracker.js"></script>
 </head>
@@ -54,7 +58,7 @@
       <button data-action="timer-stop" hidden>Skip rest</button>
     </div>
   </aside>
-  <input type="file" id="apple-file" accept=".xml,.json,application/xml,application/json" hidden>
+  <input type="file" id="apple-file" accept=".xml,.json,.csv,application/xml,application/json,text/csv" hidden>
   <input type="file" id="csv-file" accept=".csv,text/csv" hidden>
   <input type="file" id="backup-file" accept=".json,application/json" hidden>
 </body>

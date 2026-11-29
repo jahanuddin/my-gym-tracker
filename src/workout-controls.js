@@ -78,3 +78,28 @@ function refreshRestLabels() {
     label.textContent=restExplanation(exercise,set);
   }
 }
+
+function nextGroupedExercise(workout,exercise,row) {
+  const set=exercise.sets[row];
+  const type=set.type;
+  if (type!=="superset" && type!=="circuit") return null;
+  const group=exercise[type]?.trim();
+  if (!group) return null;
+  const round=exercise.sets.slice(0,row).filter(item=>item.type===type).length;
+  const i=workout.exercises.indexOf(exercise);
+  const order=[...workout.exercises.slice(i+1),...workout.exercises.slice(0,i)];
+  return order.find(station=>{
+    if (station.skipped || station[type]?.trim()!==group) return false;
+    const stationSet=station.sets.filter(item=>item.type===type)[round];
+    return stationSet && !stationSet.done;
+  }) ?? null;
+}
+
+function firstStationForNextRound(workout,exercise,row) {
+  const type=exercise.sets[row].type;
+  if (type!=="superset" && type!=="circuit") return null;
+  const group=exercise[type]?.trim();
+  if (!group) return null;
+  return workout.exercises.find(station=>!station.skipped && station[type]?.trim()===group &&
+    station.sets.some(set=>set.type===type && !set.done)) ?? null;
+}

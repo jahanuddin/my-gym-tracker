@@ -31,7 +31,7 @@ function nextTarget(exercise, history) {
   if (!manageable) return { index, label: "Keep the target load and reps until both recent sets meet the target with effort to spare." };
   const increment = exercise.increment;
   if (increment && increment <= Math.min(target.weight * 0.05, 2.5) && target.weight + increment <= 1000) {
-    return { index, weight: Math.round((target.weight + increment) * 100) / 100, reps: target.reps,
+    return { index, weight: roundMass(target.weight + increment), reps: target.reps,
       label: "Both recent sets met the target with at least two reps to spare. Try one machine increment." };
   }
   return target.reps < 200 ? {
@@ -62,15 +62,20 @@ function rangeTarget(exercise, previous) {
   const comfortable = set => (set.rir !== null || set.rpe !== null) &&
     (set.rir === null || set.rir >= 2) && (set.rpe === null || set.rpe <= 8);
   const ready = past.every(sets=>work.every((_,i)=>sets[i].reps>=max && comfortable(sets[i])));
-  const struggled = work.some((_,i)=>past.every(sets=>sets[i].reps<min));
+  const struggled=work.some((_,i)=>past.every(sets=>sets[i].reps<min));
+  const repeatedlyHard=work.some((_,i)=>past.every(sets=>{
+    const set=sets[i];
+    return set.reps<=min && (set.rir===0 || (set.rpe!==null && set.rpe>=9.5));
+  }));
   const increment = exercise.increment;
   if (ready && increment && work.every(({set})=>increment<=Math.min(set.weight*0.05,2.5) && set.weight+increment<=1000)) {
     return {label:"Both sessions reached the top of the range with effort to spare. Try one machine increment and restart at the low end.",
-      action:"Apply increase",updates:work.map(({set,index})=>({index,weight:Math.round((set.weight+increment)*100)/100,reps:min}))};
+      action:"Apply increase",updates:work.map(({set,index})=>({index,weight:roundMass(set.weight+increment),reps:min}))};
   }
-  if (struggled && increment && work.every(({set})=>increment<=set.weight*0.1 && set.weight>increment)) {
-    return {label:"A matched set fell below the range in both sessions. Try one lighter machine increment.",action:"Apply lighter load",
-      updates:work.map(({set,index})=>({index,weight:Math.round((set.weight-increment)*100)/100,reps:min}))};
+  if ((struggled || repeatedlyHard) && increment && work.every(({set})=>increment<=set.weight*0.1 && set.weight>increment)) {
+    return {label:repeatedlyHard ? "A matched set was close to your limit at the low end of the range in both sessions. Try one lighter increment." :
+      "A matched set fell below the range in both sessions. Try one lighter machine increment.",action:"Apply lighter load",
+      updates:work.map(({set,index})=>({index,weight:roundMass(set.weight-increment),reps:min}))};
   }
   return {label:ready ? "You reached the top of the range. Keep this load until you can confirm a suitably small machine increment." :
     "Keep the load and work toward the top of your rep range. Log RIR or RPE for more specific guidance."};

@@ -135,7 +135,7 @@ function readWorkoutCSV(input) {
     if (session.exercises.size>100 || item.sets.length>=100) throw Error("An imported session exceeds the exercise or set limit.");
     const typeValue=normal(cell("settype","setorder"));
     const type=typeValue.includes("warm") || typeValue==="w" ? "warmup" :
-      typeValue.includes("drop") || typeValue==="d" ? "drop" :
+      typeValue==="circuit" ? "circuit" : typeValue.includes("drop") || typeValue==="d" ? "drop" :
       typeValue.includes("failure") || typeValue==="f" ? "failure" :
       typeValue==="amrap" ? "amrap" : "working";
     const rpe=csvNumber(cell("rpe")), rir=csvNumber(cell("rir"));

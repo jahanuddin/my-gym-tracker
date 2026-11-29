@@ -16,6 +16,9 @@ Work on a development branch and open a pull request. Merge into main only with 
 - Keep original exercises, pictures, tick boxes, load and rep editing, countdown, history, records and backups.
 - Preserve browser data and support backwards-compatible migrations and backup restores. Version storage formats. Leave the v1 data entry intact. Validate before replacing data and retain the previous state if a restore fails.
 - Move removed routines, their planned dates and saved sessions to Deleted items. Keep them in local backups and allow restoration or explicit permanent deletion. Keep the original Leg day preset available for recovery.
+- Store loads in kilograms and convert for display. Keep kg-labelled CSV and JSON fields stable.
+- Store progress photos as resized local JPEGs in IndexedDB. Provide file download and deletion controls. Exclude photos from workout backups and AI summaries.
+- Maintain the optional Supabase migration and setup guide separately from the PWA. Keep row-level security and independent consent for recovery sync.
 - Keep gym-specific and left/right machine histories distinct. Keep Apple workout imports local and separate from logged sets, and validate files before accepting records.
 - Keep manual recovery entries and imported Apple workouts out of backup exports by default. When restoring a backup that omits these fields, retain the existing local entries.
 - Preview CSV imports and require confirmation of units and machine matches. Escape formula-like spreadsheet cells. Prepare AI exports locally and exclude recovery and Apple workout records unless selected.

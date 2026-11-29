@@ -29,3 +29,12 @@ Go to **Settings → Backup and restore** to export or restore a JSON backup or 
 - `index.html`, `manifest.webmanifest` and `sw.js` are served at the site root.
 
 No build step is required. Run `python3 -m http.server 8000 --bind 127.0.0.1` from the repository, then open [localhost:8000](http://127.0.0.1:8000/). Run `node scripts/check-precache.mjs` after changing app assets, and bump the cache revision in `sw.js` for changes to precached files.
+
+## Training tools
+
+- Open **Workouts → Program → Programme templates and setup** to add editable routines. Pick a goal, weekly schedule and available equipment. Existing programmes can stay active while you add routines.
+- Give exercises the same circuit group in **Exercise details**, then select **Circuit** for each station’s sets. The rest timer starts after the last station of each round.
+- Open **Progress → Recovery** for body measurements, quick body-weight logging and private progress photos. Download separate copies of any photos you want to keep as backups.
+- Import workout summaries under **Progress → Recovery → Apple workouts**. Use `export.xml` or a Shortcut JSON or CSV file. Heart rate and active energy are shown when present in the file.
+- Open **Progress → AI review** to ask about a logged lift in plain language. The app calculates answers locally and can prepare an optional summary for you to review and share.
+- To move workouts to another device, export a JSON backup, save it in Files, and restore it in Settings on the other device. You can use a folder you already sync through iCloud Drive or Google Drive. See the [optional Supabase schema](supabase/README.md) for future cloud sync setup.

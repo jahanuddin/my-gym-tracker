@@ -7,6 +7,9 @@ const recoveryFields = {
   readiness: { name:"Training readiness", unit:"/ 5", label:"Training readiness", rating:["Very low","Low","Moderate","Good","High"] },
   weight: { name:"Body weight", unit:"kg", label:"Body weight (kg)", min:0.1, max:1000 },
   waist: { name:"Waist", unit:"cm", label:"Waist (cm)", min:1, max:500 },
+  hips: { name:"Hips", unit:"cm", label:"Hips (cm)", min:1, max:500 },
+  chest: { name:"Chest measurement", unit:"cm", label:"Chest (cm)", min:1, max:500 },
+  arm: { name:"Upper arm", unit:"cm", label:"Upper arm (cm)", min:1, max:200 },
   glucose: { name:"Blood glucose", unit:"mmol/L", label:"Blood glucose (mmol/L)", min:0.1, max:100 },
   rhr: { name:"Resting heart rate", unit:"bpm", label:"Resting heart rate (bpm)", min:1, max:300, integer:true },
   hrv: { name:"Heart rate variability", unit:"ms", label:"Heart rate variability (ms)", min:0, max:5000 },
@@ -36,7 +39,7 @@ function recoveryEntry(day) {
 }
 function recoveryValue(key,value) {
   if (value === undefined) return "—";
-  return fmt(value) + " " + recoveryFields[key].unit;
+  return key==="weight" ? massLabel(value) : fmt(value) + " " + recoveryFields[key].unit;
 }
 function recoveryInput(key,value) {
   const field = recoveryFields[key];
@@ -44,8 +47,9 @@ function recoveryInput(key,value) {
     return `<label>${field.label}<select name="${key}"><option value="">Skip</option>${field.rating.map((name,index)=>
       `<option value="${index+1}" ${value===index+1 ? "selected" : ""}>${index+1} · ${name}</option>`).join("")}</select></label>`;
   }
-  return `<label>${field.label}<input type="number" name="${key}" value="${value ?? ""}"
-    min="${field.min}" max="${field.max}" step="${field.integer ? "1" : "any"}" inputmode="${field.integer ? "numeric" : "decimal"}"></label>`;
+  const weight=key==="weight", shown=weight ? displayMass(value) : value;
+  return `<label>${weight ? "Body weight ("+massUnit()+")" : field.label}<input type="number" name="${key}" value="${shown ?? ""}"
+    min="${weight ? displayMass(field.min,8) : field.min}" max="${weight ? displayMass(field.max) : field.max}" step="${field.integer ? "1" : "any"}" inputmode="${field.integer ? "numeric" : "decimal"}"></label>`;
 }
 function recoveryRangeEntries() {
   const start=new Date();
@@ -85,7 +89,7 @@ function recoveryComparison(entries, metricKey) {
     ${rows.length ? `<table class="stat-table recovery-comparison"><thead><tr><th scope="col">Date</th>
       <th scope="col">${recoveryFields[metricKey].name}</th><th scope="col">${title}</th></tr></thead><tbody>
       ${rows.map(entry=>`<tr><th scope="row">${esc(entry.day)}</th><td>${recoveryValue(metricKey,entry.values[metricKey])}</td>
-        <td>${fmt(matched.get(entry.day))} kg</td></tr>`).join("")}</tbody></table>` :
+        <td>${massLabel(matched.get(entry.day))}</td></tr>`).join("")}</tbody></table>` :
       empty("Save a check-in and log a strength workout on the same day to compare them here.")}</section>`;
 }
 function recoveryInsights() {
@@ -95,7 +99,7 @@ function recoveryInsights() {
   return `<section class="panel"><h2>Trends</h2><div class="fields">
     ${select("Recovery metric","recovery-metric",key,Object.entries(recoveryFields).map(([id,field])=>[id,field.name]))}
     ${select("Date range","recovery-range",recoveryView.range,statRanges)}</div></section>` +
-    progressChart(chart,recoveryFields[key]) + recoveryComparison(entries,key);
+    massAwareChart(chart,recoveryFields[key]) + recoveryComparison(entries,key);
 }
 function recoveryDashboard() {
   const today=localDay(), chosen=recoveryView.day ?? today;
@@ -103,7 +107,7 @@ function recoveryDashboard() {
   const selected=recoveryEntry(chosen)?.values ?? {};
   const latest=[...state.coach.recovery].sort((a,b)=>b.day.localeCompare(a.day)).slice(0,7);
   return heading("Recovery","Log how you feel and compare it with your training.") +
-    `<div class="metrics">${metric(recoveryValue("sleep",now.sleep),"Sleep today")}
+    `<div class="section-shortcuts">${link("weight","Log body weight")}${link("photos","Progress photos")}</div><div class="metrics">${metric(recoveryValue("sleep",now.sleep),"Sleep today")}
       ${metric(recoveryValue("readiness",now.readiness),"Readiness today")}
       ${metric(recoveryValue("soreness",now.soreness),"Soreness today")}</div>
     <form id="recovery-form" class="panel"><h2>Daily check-in</h2>
@@ -134,9 +138,10 @@ function chooseRecoveryDay(date) {
 function saveRecovery(form) {
   const input=new FormData(form);
   const values={};
+  const prior=recoveryEntry(input.get("day"))?.values;
   for (const key of Object.keys(recoveryFields)) {
     const value=input.get(key);
-    if (typeof value==="string" && value!=="") values[key]=Number(value);
+    if (typeof value==="string" && value!=="") values[key]=key==="weight" ? storedMass(Number(value),prior?.weight) : Number(value);
   }
   const entry={day:input.get("day"),values};
   if (!validRecoveryEntry(entry) || entry.day>localDay()) return notify("Enter at least one valid measurement for today or an earlier date.");
@@ -156,4 +161,28 @@ function workoutTarget(exercise) {
   const raisesTarget=updates.some(update=>update.weight>exercise.sets[update.index].weight ||
     (update.weight===exercise.sets[update.index].weight && update.reps>exercise.sets[update.index].reps));
   return raisesTarget ? {label:"You marked today’s readiness as " + readiness + "/5. Keep your current target or adjust it before the set."} : target;
+}
+
+function weightCheckIn() {
+  const today=localDay();
+  return heading("Log body weight")+
+    `<form id="weight-form" class="panel">
+    <label>Check-in date<input type="date" name="day" data-field="weight-day" value="${today}" max="${today}" required></label>
+    ${recoveryInput("weight",recoveryEntry(today)?.values.weight)}
+    <div class="row"><button class="primary">Save body weight</button>${link("recovery","Open recovery")}</div></form>`;
+}
+function saveWeightCheckIn(form) {
+  const fields=new FormData(form);
+  const date=fields.get("day"), value=fields.get("weight");
+  const prior=recoveryEntry(date);
+  const weight=storedMass(Number(value),prior?.values.weight);
+  if (!day(date) || date>localDay() || !value || !validRecoveryValue(weight,recoveryFields.weight))
+    return notify("Enter a valid weight for today or an earlier date.");
+  if (!prior && state.coach.recovery.length>=10000) return notify("Remove a check-in before saving another.");
+  if (prior) prior.values.weight=weight;
+  else state.coach.recovery.push({day:date,values:{weight}});
+  recoveryView.day=date;
+  recoveryView.metric="weight";
+  notify(persist() ? "Body weight saved." : "Body weight kept in this tab.");
+  go("recovery");
 }

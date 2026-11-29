@@ -62,7 +62,7 @@ function focusPanel(workout) {
     ${workout.logDay ? "" : `<div data-target-preview>${targetPreview(exercise)}</div>`}
     <div data-set="${row}"><p class="muted">${previous?.done ? "Last time · "+loadLabel(previous) : "No matching set logged yet."}</p>
     <div class="fields">
-      ${set.minutes===null ? numeric("Weight (kg)","weight",set.weight,0,1000,"any")+numeric("Reps","reps",set.reps,1,200) :
+      ${set.minutes===null ? massInput("Weight","weight",set.weight,0,1000)+numeric("Reps","reps",set.reps,1,200) :
         numeric("Cardio time (min)","minutes",set.minutes,0.1,1440,"any")}
       ${numeric("RIR","rir",set.rir,0,10)}${numeric("RPE","rpe",set.rpe,1,10,"any")}
       </div>${workout.logDay ? "" : `<p class="muted" data-rest-explanation>${restExplanation(exercise,set)}</p>`}
@@ -142,6 +142,25 @@ function weekFor(dayValue) {
   sunday.setDate(sunday.getDate()+6);
   return {from:localDay(monday),to:localDay(sunday)};
 }
+function missedTrainingDays(from,to,sessions) {
+  const today=localDay(), plan=state.coach.program;
+  const trainingDays=new Set(sessions.map(session=>localDay(new Date(session.date))));
+  const planned=new Set(state.plans.filter(item=>findRoutine(item.routineId)).map(item=>item.day));
+  if (plan?.started && plan.rotation.some(findRoutine)) {
+    for (const date=dateAtNoon(from);localDay(date)<=to;date.setDate(date.getDate()+1)) {
+      const weekday=date.getDay();
+      if (localDay(date)>=plan.started && (plan.schedule ?
+        plan.schedule.some(([day,routine])=>day===weekday && findRoutine(routine)) : plan.weekdays.includes(weekday))) planned.add(localDay(date));
+    }
+  }
+  return [...planned].filter(date=>date>=from && date<=to && date<today && !trainingDays.has(date)).sort();
+}
+function weeklyAdvice(missed,muscles,consistency,closed) {
+  if (missed.length) return "Pick a realistic day for the next planned session. If time is short, use the Short workout option.";
+  if (closed && consistency.thisWeek<consistency.goal) return "Try scheduling your remaining sessions at the start of the next week.";
+  if (!muscles.size) return "Log a working set to start seeing which muscles you trained.";
+  return "Review your weekly sets by muscle before adding sets to your next routine.";
+}
 function weeklyReview(dayValue, history) {
   const {from,to}=weekFor(dayValue);
   const days=history.filter(session=>localDay(new Date(session.date))>=from && localDay(new Date(session.date))<=to);
@@ -152,13 +171,24 @@ function weeklyReview(dayValue, history) {
     const count=exercise.sets.filter(strengthSet).length;
     if (count) for (const muscle of muscleRoles(exercise).primary) muscleSets.set(muscle,(muscleSets.get(muscle) || 0)+count);
   }
-  const consistency=weeklyConsistency(days.filter(session=>localDay(new Date(session.date))<=localDay()),state.weeklyGoal,to);
-  return `<section class="panel"><h2>Weekly review</h2><p class="muted">${esc(when(dateAtNoon(from)))} – ${esc(when(dateAtNoon(to)))}</p>
+  const today=localDay();
+  const consistency=weeklyConsistency(days.filter(session=>localDay(new Date(session.date))<=today),state.weeklyGoal,to);
+  const missed=missedTrainingDays(from,to,days);
+  const earlier=dateAtNoon(from);
+  earlier.setDate(earlier.getDate()-1);
+  const advice=weeklyAdvice(missed,muscleSets,consistency,to<today);
+  return `<section class="panel" id="weekly-review" tabindex="-1"><h2>Weekly review</h2><p class="muted">${esc(when(dateAtNoon(from)))} – ${esc(when(dateAtNoon(to)))}</p>
     <p>${consistency.thisWeek}/${consistency.goal} qualifying workouts for your weekly goal</p>
     <div class="metrics">${metric(days.length,"Workouts")}${metric(days.reduce((n,s)=>n+totals(s.exercises).count,0),"Logged sets")}
-    ${metric(fmt(days.reduce((n,s)=>n+totals(s.exercises).volume,0))+" kg","Volume")}</div>
+    ${metric(massLabel(days.reduce((n,s)=>n+totals(s.exercises).volume,0)),"Volume")}</div>
     <h3>Direct sets by muscle</h3>${muscleSets.size ? `<p>${[...muscleSets].sort((a,b)=>b[1]-a[1]).map(([muscle,n])=>esc(muscle)+" "+n).join(" · ")}</p>` : empty("No strength sets logged this week.")}
-    <h3>New records</h3>${recordList(new Map(newRecords))}</section>`;
+    <h3>New records</h3>${newRecords.length ? recordList(new Map(newRecords)) : empty("No new load records for this week.")}
+    <h3>Missed training days</h3>
+    <p>${missed.length ? missed.map(date=>esc(when(dateAtNoon(date)))).join(" · ") : "No missed scheduled days recorded."}</p>
+    <p class="muted">A missed day is a past planned date with no session logged.</p>
+    <h3>Next session</h3><p>${esc(advice)}</p>
+    <div class="row">${button("review-week","Previous week",idAttr(localDay(earlier)))}
+    ${dayValue!==today ? button("review-week","This week",idAttr(today)) : ""}</div></section>`;
 }
 function calendarView() {
   const now=localDay(), month=(calendarMonth ?? now).slice(0,7)+"-01", first=dateAtNoon(month);
@@ -218,6 +248,6 @@ function repRecords(sets) {
   const rows=[...records.values()].sort((a,b)=>a.reps-b.reps || a.side.localeCompare(b.side));
   return `<section class="panel"><h2>Records by rep count</h2>
     ${rows.length ? `<table class="stat-table"><thead><tr><th scope="col">Reps</th><th scope="col">Side</th><th scope="col">Best load</th></tr></thead><tbody>
-      ${rows.map(row=>`<tr><th scope="row">${row.reps}</th><td>${sideNames[row.side]}</td><td>${fmt(row.weight)} kg</td></tr>`).join("")}</tbody></table>` :
+      ${rows.map(row=>`<tr><th scope="row">${row.reps}</th><td>${sideNames[row.side]}</td><td>${massLabel(row.weight)}</td></tr>`).join("")}</tbody></table>` :
       empty("Log a weighted working set to see records for this range.")}</section>`;
 }
