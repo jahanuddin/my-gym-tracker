@@ -9,50 +9,11 @@ const clock = seconds => [Math.floor(seconds / 60), seconds % 60].map(n => Strin
 const routes = {dashboard:"Dashboard",workouts:"Workouts",library:"Exercise library",calendar:"Calendar",analytics:"Analytics",recovery:"Recovery",ai:"AI analysis",settings:"Settings"};
 const kinds = ["Lower body","Upper body","Full body","Cardio","Custom"];
 let state = freshState();
-let storageBlocked = false;
-let storedSnapshot = null;
-let storageReady = false;
 let editor = null;
 let gymEditor = null;
 let selectedMuscle = "Chest";
 
-function warn(message) {
-  $("warning").textContent = message;
-  $("warning").hidden = !message;
-  $("storage").textContent = message ? "Check storage" : "On this device";
-}
 function notify(message) { $("message").textContent = message; }
-function load() {
-  try {
-    storedSnapshot = localStorage.getItem(KEY);
-    storageReady = true;
-    const saved = storedSnapshot ?? localStorage.getItem(LEGACY_KEY);
-    if (saved !== null) state = readState(JSON.parse(saved));
-  } catch {
-    storageBlocked = storageReady;
-    warn("Saved data could not be loaded. Existing storage is protected. You can restore a valid backup in Settings.");
-  }
-}
-function persist({ restore = false } = {}) {
-  if (storageBlocked && !restore) return false;
-  try {
-    if (storageReady && localStorage.getItem(KEY) !== storedSnapshot) {
-      warn("Another tab changed the saved data. Export this tab’s work before reloading.");
-      return false;
-    }
-    const next = JSON.stringify(state);
-    localStorage.setItem(KEY, next);
-    storedSnapshot = next;
-    storageReady = true;
-    storageBlocked = false;
-    warn("");
-    return true;
-  } catch {
-    warn("Changes could not be saved on this device. Keep this page open and export a backup in Settings.");
-    return false;
-  }
-}
-
 const button = (action, label, opts = "") => `<button type="button" data-action="${action}" ${opts}>${label}</button>`;
 const link = (route, label) => `<a href="#${route}">${label}</a>`;
 const heading = (title, description = "") => `<h1>${esc(title)}</h1>${description ? `<p class="muted">${esc(description)}</p>` : ""}`;
@@ -83,7 +44,7 @@ function dashboard() {
   const programToday = !todayPlan && programNext?.date === today;
   const restDay = !todayPlan && programNext && programNext.date > today;
   const routine = todayPlan ? findRoutine(todayPlan.routineId) : programToday ? programNext.routine : restDay ? null : preferred();
-  const best = records(state.history);
+  const consistency=weeklyConsistency(state.history,state.weeklyGoal);
   const days = new Set(week.map(h => localDay(new Date(h.date))));
   return heading("Dashboard") + dashboardLayout({
     today:`<section class="panel feature"><p class="muted">Today’s workout · ${esc(when(new Date()))}</p>
@@ -93,7 +54,7 @@ function dashboard() {
       <div class="row">${state.active ? button("continue","Continue unfinished workout",'class="primary"') : routine ? button(programToday ? "program-start" : "start","Quick-start workout",idAttr(routine.id)+' class="primary"') : link("workouts","Open workouts")}
       ${!state.active && routine ? button("short-open","Short workout",idAttr(routine.id)+(programToday ? ' data-program="true"' : "")) : ""}
       ${!state.active && last ? button("repeat","Repeat last workout") : ""}</div></section>`,
-    metrics:`<div class="metrics">${metric(week.length,"Workouts this week")}${metric(fmt(state.history.reduce((v,h)=>v+totals(h.exercises).volume,0))+" kg","All-time volume")}${metric(best.size,"Exercise records")}</div>`,
+    metrics:`<div class="metrics">${metric(consistency.thisWeek+"/"+consistency.goal,"Weekly workouts")}${metric(consistency.streak+" wk","Goal streak")}${metric(fmt(state.history.reduce((v,h)=>v+totals(h.exercises).volume,0))+" kg","Working volume")}</div>`,
     weekly:`<section class="panel"><h2>Weekly training</h2><p>${days.size} of 7 days trained</p><p class="muted">${esc([...muscles].join(" · ") || "No muscle groups logged this week.")}</p>${link("calendar","See calendar and weekly review")}</section>`,
     upcoming:`<section class="panel"><h2>Upcoming workouts</h2>${programNext ? `<p>Program · ${esc(programNext.routine.name)} <small>${esc(programNext.date)}</small></p>${link("program","View program")}` : ""}${upcoming.slice(0,4).map(p=>`<p>${planName(p)} <small>${esc(p.day)}</small></p>`).join("") || empty("Nothing planned yet.")}${link("calendar","Open calendar")}</section>`,
     recent:`<section class="panel"><h2>Recent activity</h2>${sortedHistory().slice(0,4).map(h=>`<p>${esc(h.name)} <small>${esc(when(h.date))}</small></p>`).join("") || empty("No sessions saved yet.")}${link("analytics","View workout history")}</section>`,
@@ -145,6 +106,9 @@ function exerciseCard(e,i,mode,length) {
     <div><h3>${esc(e.name || "New exercise")}</h3><small>${esc([e.muscle,e.equipment].filter(Boolean).join(" · "))}</small></div>
     ${!building ? button("exercise-rest","Rest") : ""}</div>
     ${!building && !state.active.logDay ? `<p class="muted" data-rest-explanation>${restExplanation(e)}</p>` : ""}
+    ${!building && e.settings ? `<p class="muted">Setup · ${esc(e.settings)}</p>` : ""}
+    ${!building && e.notes ? `<p class="muted">Exercise notes · ${esc(e.notes)}</p>` : ""}
+    ${lastExerciseSetup(previous,e)}
     ${reference ? `<p class="muted">${esc(reference.cue)}</p>${reference.warm ? `<p class="muted">Suggested warm-up · ${esc(reference.warm)}</p>` : ""}` : ""}
     ${previous ? `<p class="muted">Last logged ${esc(when(previous.date))}</p>` : ""}
     ${previous ? button("machine-stats","View exercise stats",idAttr(exerciseKey(e))) : ""}
@@ -164,6 +128,7 @@ function exerciseCard(e,i,mode,length) {
       <div data-warmup-preview>${warmupPreview(e)}</div>
       ${plateCalculator(e,building)}
     </details>
+    ${removedSet?.exercise===e ? `<p>${button("undo-removed-set","Undo remove set",e.sets.length>=100 ? "disabled" : "")}</p>` : ""}
     ${e.sets.map((s,j) => `<div class="set" data-set="${j}"><div class="row between"><strong>Set ${j+1}</strong>${comparison(previous,e.sets,j)}
       ${building ? button("remove-set","Remove set",e.sets.length === 1 ? "disabled" : "") : button("tick",s.done ? "✓ Done" : "Mark done",`aria-pressed="${s.done}" aria-label="Set ${j+1} ${s.done ? "done" : "complete"}"`)}</div>
       <div class="fields">${numeric("Weight (kg)","weight",s.weight,0,1000,"any")}${numeric("Reps","reps",s.reps,1,200)}
@@ -306,18 +271,23 @@ function scheduleWorkout(selected) {
     ).join("") || empty("Nothing planned yet.")}</section>`;
 }
 function settings() {
-  return heading("Settings")+`<section class="panel"><h2>Appearance</h2>${select("Theme","theme",state.theme,[["dark","Dark"],["light","Light"]])}</section>
-  ${restSettings(true)}
-  ${storageProtectionPanel()}
-  <section class="panel"><h2>Training data</h2><div class="row">${link("gyms","Gym profiles")}${link("apple","Apple workouts")}${link("csv","CSV workouts")}</div></section>
+  return heading("Settings")+`
   <section class="panel"><h2>Backup and restore</h2><p>Backups include your saved sessions, unfinished workout and Deleted items. Store backups privately.</p>
   <p class="muted">${state.backup.lastExport===null ? "No JSON backup export recorded." :
     "Last JSON export started "+esc(when(new Date(state.backup.lastExport)))+"."}</p>
   <label class="backup-option"><input type="checkbox" id="include-private-backup">Include recovery check-ins and imported Apple workouts</label>
-  <div class="row">${button("export","Export JSON backup",'class="primary"')}${button("import","Restore JSON backup")}</div></section>
+  <div class="row">${button("export","Export JSON backup",'class="primary"')}${button("import","Restore JSON backup")}</div>
+  <div class="section-shortcuts">${link("csv","CSV workouts")}${button("csv-export","Export workouts CSV")}</div></section>
+  ${storageProtectionPanel()}
+  <section class="panel"><h2>Consistency goal</h2>${select("Workouts per week","weekly-goal",String(state.weeklyGoal),
+    Array.from({length:7},(_,i)=>[String(i+1),String(i+1)]))}
+    <p class="muted">A workout with at least one logged work set counts. Streaks use Monday–Sunday weeks and your current goal.</p></section>
+  ${restSettings(true)}
+  <section class="panel"><h2>Appearance</h2>${select("Theme","theme",state.theme,[["dark","Dark"],["light","Light"]])}</section>
+  <section class="panel"><h2>Training data</h2><div class="row">${link("gyms","Gym profiles")}${link("apple","Apple workouts")}</div></section>
   <section class="panel"><h2>Install on iPhone</h2><p>In Safari, open Share and choose Add to Home Screen. Open the tracker online once from the Home Screen to prepare offline use.</p>
   <p class="muted">On a new installation, restore a private JSON backup if your history is missing.</p></section>
-  <p class="muted">Version 2.6</p>`;
+  <p class="muted">Version 2.7</p>`;
 }
 function restSettings(showSound = false) {
   const { duration, sound } = state.timerPreferences;
@@ -480,6 +450,7 @@ function start(routine, { fromProgram = false, repeat = false, logDay = null } =
   if (editor && !confirm("Discard unsaved changes to this routine?")) return;
   editor = null;
   if (!state.active) {
+    removedSet=null;
     focusMode=false;
     focusExercise=null;
     shortDraft=null;
@@ -546,6 +517,7 @@ function finish() {
     }
   }
   state.active=null;
+  removedSet=null;
   state.timer=emptyTimer();
   const saved = persist();
   notify((saved ? "Workout saved." : "Workout logged for this tab.") + (improved.length ? " Personal records: "+[...new Set(improved.map(r=>r.name))].join(", ")+ "." : ""));
@@ -692,6 +664,13 @@ $("content").addEventListener("change", event=>{
     return;
   }
   if (field === "theme") { state.theme=target.value; persist(); render(); return; }
+  if (field==="weekly-goal") {
+    const goal=Number(target.value);
+    if (!whole(goal,1,7)) return;
+    state.weeklyGoal=goal;
+    notify(persist() ? "Weekly goal saved." : "Weekly goal kept in this tab.");
+    return;
+  }
   if (field === "recovery-day") return chooseRecoveryDay(target.value);
   if (field.startsWith("recovery-")) {
     if (field === "recovery-metric" && recoveryField(target.value)) recoveryView.metric=target.value;
@@ -820,42 +799,6 @@ $("content").addEventListener("submit", event=>{
   persist();
   notify("Workout added to the calendar.");
   render();
-});
-function exportBackup() {
-  const coach={...state.coach};
-  if (!$("include-private-backup")?.checked) {
-    delete coach.recovery;
-    delete coach.imports;
-  }
-  state.backup={...initialBackup(),lastExport:Date.now()};
-  persist();
-  downloadFile(JSON.stringify({...state,coach},null,2),"application/json","gym-tracker-backup-"+localDay()+".json");
-  render();
-}
-$("backup-file").addEventListener("change", async event=>{
-  const field=event.target, file=field.files[0];
-  if (!file) return;
-  try {
-    if (file.size > 25 * 1024 * 1024) throw new Error("Backup is too large.");
-    const raw=JSON.parse(await file.text());
-    const next=readState(raw);
-    const includesPrivate = raw.coach?.recovery !== undefined || raw.coach?.imports !== undefined;
-    if (!confirm("Replace current routines, workouts and history with this backup?" +
-      (includesPrivate ? " Apple workouts or recovery check-ins in the file replace that data on this device." : ""))) return;
-    if (raw.coach?.recovery === undefined) next.coach.recovery=state.coach.recovery;
-    if (raw.coach?.imports === undefined) next.coach.imports=state.coach.imports;
-    const previous=state;
-    state=next;
-    if (!persist({restore:true})) { state=previous; return; }
-    editor=null;
-    gymEditor=null;
-    focusMode=Boolean(state.active?.focus);
-    focusExercise=null;
-    notify("Backup restored.");
-    render();
-  } catch {
-    notify("Could not restore this file. Choose a valid My Gym Tracker JSON backup under 25 MB.");
-  } finally { field.value=""; }
 });
 document.addEventListener("click", event=>{
   const b=event.target.closest("button[data-action]");
@@ -1138,11 +1081,17 @@ document.addEventListener("click", event=>{
       break;
     }
     case "remove-set": {
-      const remove=row;
-      if (exercise.sets[remove].done && !confirm("Remove this completed set?")) return;
-      exercise.sets.splice(remove,1);
+      if (exercise.sets.length<=1 || !exercise.sets[row]) return;
+      if (exercise.sets[row].done && !confirm("Remove this completed set?")) return;
+      const [set]=exercise.sets.splice(row,1);
+      removedSet={exercise,set,row};
       if (!editor) persist(); break;
     }
+    case "undo-removed-set":
+      if (!removedSet || removedSet.exercise!==exercise || exercise.sets.length>=100) return;
+      exercise.sets.splice(removedSet.row,0,removedSet.set);
+      removedSet=null;
+      if (!editor) persist(); break;
     case "move-up":
     case "move-down": {
       const next=index+(action === "move-up" ? -1 : 1);
@@ -1174,6 +1123,7 @@ $("content").addEventListener("keydown",event=>{
     pickMuscle(event.target.dataset.muscle);
   }
 });
+$("backup-file").addEventListener("change",event=>restoreBackup(event.target));
 $("apple-file").addEventListener("change",event=>importAppleFile(event.target));
 $("csv-file").addEventListener("change",event=>previewWorkoutCSV(event.target));
 window.addEventListener("hashchange",()=>{
