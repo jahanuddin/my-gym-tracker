@@ -19,6 +19,7 @@
   <script defer src="recovery.js"></script>
   <script defer src="planner.js"></script>
   <script defer src="exchange.js"></script>
+  <script defer src="polish.js"></script>
   <script defer src="tracker.js"></script>
 </head>
 <body>
@@ -28,19 +29,8 @@
     <nav id="nav" aria-label="Tracker sections">
       <a href="#dashboard">Dashboard</a>
       <a href="#workouts">Workouts</a>
-      <a href="#program">Program</a>
-      <a href="#stats">Stats</a>
-      <details id="more-sections">
-        <summary>More</summary>
-        <div class="more-links">
-          <a href="#library">Exercise library</a>
-          <a href="#calendar">Calendar</a>
-          <a href="#analytics">Workout history</a>
-          <a href="#recovery">Recovery</a>
-          <a href="#ai">AI analysis</a>
-          <a href="#settings">Settings</a>
-        </div>
-      </details>
+      <a href="#stats">Progress</a>
+      <a href="#settings" class="settings-link" aria-label="Settings"><span class="settings-icon" aria-hidden="true"></span></a>
     </nav>
     <p id="warning" class="panel warning" role="alert" hidden></p>
     <div id="message" role="status" class="notice"></div>

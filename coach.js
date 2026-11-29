@@ -118,7 +118,7 @@ function gymProfiles() {
     <p class="muted">New workouts use the selected gym. Machine records are grouped by gym and equipment.</p></section>` +
     (gymEditor !== null ? `<form id="gym-form" class="panel"><h2>${edited.id ? "Edit gym profile" : "New gym profile"}</h2>
       <div class="fields"><label>Gym name<input name="name" maxlength="100" required value="${esc(edited.name)}"></label>
-      <label>Bar weight (kg)<input name="bar" type="number" min="0" max="100" step="any" required value="${edited.bar}"></label>
+      <label>Bar weight (kg)<input name="bar" type="number" inputmode="decimal" min="0" max="100" step="any" required value="${edited.bar}"></label>
       <label>Plate inventory per side (kg)<input name="plates" value="${esc(edited.plates.join(", "))}" maxlength="250"></label></div>
       <p class="muted">Enter one value for each available plate per side. Repeat weights for extra plates, for example 20, 20, 5, 2.5.</p>
       <details><summary>Available machines and settings</summary><div class="grid">${[...catalog].map(([key,name])=>{
@@ -126,7 +126,7 @@ function gymProfiles() {
         return `<fieldset class="machine-config" data-machine="${esc(key)}"><legend>${esc(name)}</legend>
           <label><input type="checkbox" name="available" ${config ? "checked" : ""}>Available</label>
           <label>Seat or machine settings<input name="machine-settings" maxlength="200" value="${esc(config?.settings)}"></label>
-          <label>Load increment (kg)<input name="machine-increment" type="number" step="any" min="0.01" max="100" value="${esc(config?.increment)}"></label></fieldset>`;
+          <label>Load increment (kg)<input name="machine-increment" type="number" inputmode="decimal" step="any" min="0.01" max="100" value="${esc(config?.increment)}"></label></fieldset>`;
       }).join("")}</div></details>
       <div class="row"><button class="primary">Save gym</button>${button("gym-cancel","Cancel")}
       ${edited.id ? button("gym-delete","Delete gym",idAttr(edited.id)+' class="danger"') : ""}</div></form>` : "");
@@ -210,8 +210,8 @@ function plateCalculator(exercise, building) {
   const bar = isMachine ? 0 : gym?.bar ?? 20;
   const weight = exercise.sets.find(set=>set.type==="working" && set.minutes===null)?.weight ?? 0;
   return `<form class="plate-form"><div class="fields">
-    <label>Total load (kg)<input name="total" type="number" min="0" max="1000" step="any" required value="${weight}"></label>
-    <label>${isMachine ? "Base load" : "Bar"} (kg)<input name="base" type="number" min="0" max="100" step="any" required value="${bar}"></label>
+    <label>Total load (kg)<input name="total" type="number" inputmode="decimal" min="0" max="1000" step="any" required value="${weight}"></label>
+    <label>${isMachine ? "Base load" : "Bar"} (kg)<input name="base" type="number" inputmode="decimal" min="0" max="100" step="any" required value="${bar}"></label>
     <label>Available plates per side (kg)<input name="plates" value="${plates.join(", ")}" maxlength="250"></label></div>
     <button>Calculate plates</button><p role="status" class="muted"></p></form>`;
 }

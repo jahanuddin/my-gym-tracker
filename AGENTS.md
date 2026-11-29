@@ -19,6 +19,7 @@ Work on a development branch and open a pull request. Merge into main only with 
 - Keep gym-specific and left/right machine histories distinct. Keep Apple workout imports local and separate from logged sets, and validate files before accepting records.
 - Keep manual recovery entries and imported Apple workouts out of backup exports by default. When restoring a backup that omits these fields, retain the existing local entries.
 - Preview CSV imports and require confirmation of units and machine matches. Escape formula-like spreadsheet cells. Prepare AI exports locally and exclude recovery and Apple workout records unless selected.
+- Request persistent storage only through an explicit control. Keep backup reminders in the app and record when a JSON export is started.
 - Add new built-in routines without replacing existing routines or programs. Keep fixed-weekday schedules and flexible rotations available.
 - Keep service-worker assets scoped to the GitHub Pages directory. Bump the cache revision in sw.js whenever a precached file changes. Keep workout and health data in browser storage, outside the service worker cache.
 - Treat imports and user text as untrusted. Validate numbers, dates and sizes, escape text in markup, and keep the restrictive content security policy. Use synthetic fixtures only.

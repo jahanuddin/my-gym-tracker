@@ -1,6 +1,10 @@
 "use strict";
 
 const strengthSet = set => set.done && set.type !== "warmup" && set.minutes === null;
+function estimatedOneRepMax(set) {
+  if (set.weight<=0 || set.reps>12) return null;
+  return set.reps===1 ? set.weight : set.weight*(1+set.reps/30);
+}
 function exerciseSessions(history, key) {
   return history.flatMap(session => {
     const sets = session.exercises.filter(item => exerciseKey(item) === key).flatMap(item => item.sets);
@@ -78,8 +82,8 @@ const statMeasures = {
   sets: { name:"Strength sets", unit:"sets", value: sets => sets.length },
   weight: { name:"Heaviest set", unit:"kg", exerciseOnly:true, value: sets => Math.max(0,...sets.map(s=>s.weight)) },
   estimated: { name:"Estimated 1RM", unit:"kg", exerciseOnly:true,
-    eligible: set => set.weight>0 && set.reps<=12,
-    value: sets => sets.reduce((best,set)=>Math.max(best,set.reps===1 ? set.weight : set.weight*(1+set.reps/30)),0) },
+    eligible: set => estimatedOneRepMax(set)!==null,
+    value: sets => sets.reduce((best,set)=>Math.max(best,estimatedOneRepMax(set) ?? 0),0) },
   duration: { name:"Workout duration", unit:"min", totalOnly:true },
   workouts: { name:"Workout frequency", unit:"sessions", totalOnly:true }
 };
