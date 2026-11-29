@@ -77,6 +77,9 @@ const statMeasures = {
   reps: { name:"Repetitions", unit:"reps", value: sets => sets.reduce((sum,s) => sum+s.reps,0) },
   sets: { name:"Strength sets", unit:"sets", value: sets => sets.length },
   weight: { name:"Heaviest set", unit:"kg", exerciseOnly:true, value: sets => Math.max(0,...sets.map(s=>s.weight)) },
+  estimated: { name:"Estimated 1RM", unit:"kg", exerciseOnly:true,
+    eligible: set => set.weight>0 && set.reps<=12,
+    value: sets => sets.reduce((best,set)=>Math.max(best,set.reps===1 ? set.weight : set.weight*(1+set.reps/30)),0) },
   duration: { name:"Workout duration", unit:"min", totalOnly:true },
   workouts: { name:"Workout frequency", unit:"sessions", totalOnly:true }
 };
@@ -101,7 +104,7 @@ function statValues(rows, measure, key) {
   }
   return [...rows].reverse().flatMap(row => {
     if (measure === "duration") return row.duration === null ? [] : [{date:new Date(row.date),value:row.duration/60000}];
-    const sets = (key ? row.sets : row.exercises.flatMap(e=>e.sets)).filter(strengthSet);
+    const sets = (key ? row.sets : row.exercises.flatMap(e=>e.sets)).filter(set=>strengthSet(set) && (!definition.eligible || definition.eligible(set)));
     return sets.length ? [{date:new Date(row.date),value:definition.value(sets)}] : [];
   });
 }

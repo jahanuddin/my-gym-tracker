@@ -64,7 +64,8 @@ function program() {
     `<div class="section-shortcuts">${link("calendar","Calendar")}</div>` +
     (next ? `<section class="panel feature"><h2>Next · ${esc(next.routine.name)}</h2><p>${esc(next.date)} · ${completedThisWeek}/${new Set(selected).size} program workouts this week</p>
       <p class="muted">${next.rotation.map(r=>esc(r.name)).join(" → ")}</p>
-      ${button("program-start",state.active ? "Continue unfinished workout" : "Start next program workout")}</section>` : "") +
+      <div class="row">${button("program-start",state.active ? "Continue unfinished workout" : "Start next program workout")}
+      ${state.active ? "" : button("short-open","Short workout",idAttr(next.routine.id)+' data-program="true"')}</div></section>` : "") +
     (state.routines.length ? `<form class="panel" id="program-form"><h2>Training rotation</h2>
       <fieldset><legend>Training days</legend><div class="row weekdays">${weekdays.map((label,i)=>`<label><input type="checkbox" name="weekday" value="${i}" ${selected.includes(i) ? "checked" : ""}>${label}</label>`).join("")}</div></fieldset>
       <p class="muted">Set the order below. Leave unused slots blank. Saving a different rotation starts it from the first workout.</p>
