@@ -6,8 +6,8 @@ let shortDraft = null;
 let calendarDay = null;
 let calendarMonth = null;
 const dashboardCards = [
-  ["today","Today’s workout"],["metrics","Workout totals"],["weekly","Weekly training"],
-  ["upcoming","Upcoming workouts"],["recent","Recent activity"],["records","Recent PRs"],
+  ["today","Today’s workout"],["metrics","Workout totals"],["records","Recent PRs"],
+  ["weekly","Weekly training"],["upcoming","Upcoming workouts"],["recent","Recent activity"],
   ["recovery","Recovery check-in"]
 ];
 const dashboardDefaults = () => ({visible:dashboardCards.slice(0,6).map(([key])=>key),first:"today"});
@@ -28,7 +28,7 @@ function dashboardLayout(cards) {
   const {visible,first}=state.dashboard;
   const unpinned=visible.filter(key=>key!==first);
   const main=unpinned.filter(key=>key==="today" || key==="metrics");
-  const secondary=unpinned.filter(key=>!main.includes(key));
+  const secondary=dashboardCards.map(([key])=>key).filter(key=>unpinned.includes(key) && !main.includes(key));
   return (first ? cards[first] : "")+main.map(key=>cards[key]).join("")+
     (secondary.length ? '<div class="grid">'+secondary.map(key=>cards[key]).join("")+'</div>' : "")+`<details class="panel"><summary>Customise dashboard</summary>
     <form id="dashboard-form"><div class="dashboard-options">${dashboardCards.map(([key,name])=>
@@ -56,7 +56,9 @@ function focusPanel(workout) {
   return `<section class="panel feature" data-exercise="${index}">
     <div class="row">${exercisePicture(ref)}<div><h2>${esc(exercise.name)}</h2>
     <p class="muted">Set ${row+1} of ${exercise.sets.length} · ${setTypes[set.type]}${sideOf(set)==="both" ? "" : " · "+sideNames[sideOf(set)]}</p></div></div>
-    ${exercise.settings ? `<p class="muted">${esc(exercise.settings)}</p>` : ""}
+    ${exercise.settings ? `<p class="muted">Setup · ${esc(exercise.settings)}</p>` : ""}
+    ${exercise.notes ? `<p class="muted">Exercise notes · ${esc(exercise.notes)}</p>` : ""}
+    ${lastExerciseSetup(last,exercise)}
     ${workout.logDay ? "" : `<div data-target-preview>${targetPreview(exercise)}</div>`}
     <div data-set="${row}"><p class="muted">${previous?.done ? "Last time · "+loadLabel(previous) : "No matching set logged yet."}</p>
     <div class="fields">
@@ -150,7 +152,9 @@ function weeklyReview(dayValue, history) {
     const count=exercise.sets.filter(strengthSet).length;
     if (count) for (const muscle of muscleRoles(exercise).primary) muscleSets.set(muscle,(muscleSets.get(muscle) || 0)+count);
   }
+  const consistency=weeklyConsistency(days.filter(session=>localDay(new Date(session.date))<=localDay()),state.weeklyGoal,to);
   return `<section class="panel"><h2>Weekly review</h2><p class="muted">${esc(when(dateAtNoon(from)))} – ${esc(when(dateAtNoon(to)))}</p>
+    <p>${consistency.thisWeek}/${consistency.goal} qualifying workouts for your weekly goal</p>
     <div class="metrics">${metric(days.length,"Workouts")}${metric(days.reduce((n,s)=>n+totals(s.exercises).count,0),"Logged sets")}
     ${metric(fmt(days.reduce((n,s)=>n+totals(s.exercises).volume,0))+" kg","Volume")}</div>
     <h3>Direct sets by muscle</h3>${muscleSets.size ? `<p>${[...muscleSets].sort((a,b)=>b[1]-a[1]).map(([muscle,n])=>esc(muscle)+" "+n).join(" · ")}</p>` : empty("No strength sets logged this week.")}

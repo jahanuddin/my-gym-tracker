@@ -4,7 +4,7 @@ const LEGACY_KEY = "my-gym-tracker-v1";
 const KEY = "my-gym-tracker-v2";
 const copy = value => JSON.parse(JSON.stringify(value));
 const uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
-const setTypes = { working: "Working", warmup: "Warm-up", superset: "Superset", drop: "Drop set" };
+const setTypes = { working:"Working", warmup:"Warm-up", superset:"Superset", drop:"Drop set", failure:"Failure", amrap:"AMRAP" };
 const groups = ["Quadriceps", "Glutes", "Hamstrings", "Adductors", "Calves", "Chest", "Back", "Shoulders", "Triceps", "Biceps", "Arms", "Core", "Cardio"];
 const legacyGroups = ["Quadriceps, Glutes", "Quadriceps", "Hamstrings", "Adductors", "Glutes", "Calves"];
 const setRow = (weight = 0, reps = 10) => ({ type: "working", weight, reps, rest: null, minutes: null, rir: null, rpe: null, done: false });
@@ -64,7 +64,7 @@ function freshState() {
   return withPresets({
     version: 2, theme: "dark", routines: [legRoutine()], history: [], plans: [],
     deleted: emptyDeleted(), active: null, timer: emptyTimer(), timerPreferences: defaultTimerPreferences(),
-    coach: emptyCoach(), dashboard: dashboardDefaults(), backup:initialBackup()
+    coach: emptyCoach(), dashboard: dashboardDefaults(), backup:initialBackup(), weeklyGoal:3
   });
 }
 const between = (v, min, max) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
@@ -126,6 +126,7 @@ function readState(raw) {
       !list(raw.history, validSession, Infinity) || !list(raw.plans, validPlan, 5000) ||
       (raw.deleted !== undefined && !validDeleted(raw.deleted)) || !optional(raw.coach,validCoach) ||
       !optional(raw.dashboard,validDashboard) || !optional(raw.backup,validBackup) ||
+      !optional(raw.weeklyGoal,goal=>whole(goal,1,7)) ||
       !nullable(raw.active, a => validRoutine(a) && text(a.notes, 2000) &&
         optional(a.programId,id) && optional(a.programStep,n=>whole(n,0,Number.MAX_SAFE_INTEGER)) && optional(a.programDay,day) &&
         optional(a.focus,value=>typeof value==="boolean") &&
@@ -141,7 +142,7 @@ function readState(raw) {
   return withPresets({
     ...raw, deleted: raw.deleted ?? emptyDeleted(), timer: { ...emptyTimer(), ...raw.timer },
     timerPreferences:{...defaultTimerPreferences(),...raw.timerPreferences}, coach:{...emptyCoach(),...raw.coach},
-    dashboard:raw.dashboard ?? dashboardDefaults(), backup:raw.backup ?? migratedBackup(raw.history)
+    dashboard:raw.dashboard ?? dashboardDefaults(), backup:raw.backup ?? migratedBackup(raw.history), weeklyGoal:raw.weeklyGoal ?? 3
   });
 }
 
@@ -152,7 +153,7 @@ function totals(exercises) {
     for (const set of e.sets) {
       if (set.done) {
         count++;
-        if (set.minutes === null) volume += set.weight * set.reps;
+        if (set.minutes === null && set.type !== "warmup") volume += set.weight * set.reps;
       }
     }
   }

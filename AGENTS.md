@@ -21,7 +21,8 @@ Work on a development branch and open a pull request. Merge into main only with 
 - Preview CSV imports and require confirmation of units and machine matches. Escape formula-like spreadsheet cells. Prepare AI exports locally and exclude recovery and Apple workout records unless selected.
 - Request persistent storage only through an explicit control. Keep backup reminders in the app and record when a JSON export is started.
 - Add new built-in routines without replacing existing routines or programs. Keep fixed-weekday schedules and flexible rotations available.
-- Keep service-worker assets scoped to the GitHub Pages directory. Bump the cache revision in sw.js whenever a precached file changes. Keep workout and health data in browser storage, outside the service worker cache.
+- Keep application scripts and styles in `src/` and images and icons in `assets/`. Keep the manifest and service worker at the site root.
+- Keep service-worker assets scoped to the GitHub Pages directory. Bump the cache revision in `sw.js` whenever a precached file changes and run `node scripts/check-precache.mjs`. Keep workout and health data in browser storage, outside the service worker cache.
 - Treat imports and user text as untrusted. Validate numbers, dates and sizes, escape text in markup, and keep the restrictive content security policy. Use synthetic fixtures only.
 - Keep actual workout and health records, personal information and credentials out of the repository, tests and public site. No trackers, advertising or unnecessary external services.
 - Verify normal user flows, mobile widths, Safari where available, migration and persistence, logging, backup import/export, timers, offline support and privacy. Report completed features, test results, bugs, limitations, security concerns, outstanding work and simple publishing steps after each phase. Distinguish phone and Home Screen checks from desktop simulation.

@@ -2,10 +2,16 @@
 
 // Bump this revision whenever a precached file changes.
 const cachePrefix = "gym-tracker:" + self.registration.scope + ":";
-const cacheName = cachePrefix + "streamlined-workouts-1";
+const cacheName = cachePrefix + "repo-consistency-1";
 const shell = [
-  "./", "index.html", "theme.css", "exercises.js", "coach.js", "data.js", "weekly.js", "training.js", "recovery.js", "planner.js", "exchange.js", "polish.js", "tracker.js",
-  "push-machines.webp", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"
+  "./", "index.html", "manifest.webmanifest", "src/theme.css",
+  "src/exercises.js", "src/coach.js", "src/data.js", "src/weekly.js",
+  "src/training.js", "src/recovery.js", "src/planner.js", "src/workout-files.js",
+  "src/ai-review.js", "src/navigation.js", "src/browser-storage.js", "src/workout-controls.js",
+  "src/training-records.js", "src/tracker.js",
+  "assets/push-machines.webp", "assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png",
+  "assets/leg-day-press.jpg", "assets/leg-day-extension.jpg", "assets/leg-day-curl.jpg",
+  "assets/leg-day-adduction.jpg", "assets/leg-day-abduction.jpg", "assets/leg-day-calf.jpg"
 ];
 const shellURLs = new Set(shell.map(file => new URL(file,self.registration.scope).href));
 self.addEventListener("install",event => {
