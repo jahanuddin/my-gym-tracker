@@ -31,16 +31,18 @@ const emptyDeleted = () => ({ routines: [], history: [] });
 function machineExercise(machine) {
   return {
     ...blankExercise(), key: machine.id, name: machine.name, muscle: machine.muscles,
-    equipment: "Technogym · " + machine.equipment, rest: machine.rest,
+    equipment: [machine.brand ?? "Technogym",machine.equipment].filter(Boolean).join(" · "), rest: machine.rest,
     sets: machine.sets.map(([weight, reps]) => setRow(weight, reps))
   };
 }
 
 const PUSH_ROUTINE_ID = "chest-shoulders-triceps";
 const PULL_ROUTINE_ID = "back-biceps";
+const ARMS_ROUTINE_ID = "biceps-triceps";
 const presets = [
   { flag: "pushRoutineAdded", id: PUSH_ROUTINE_ID, name: "Chest, Shoulders & Triceps", machines: PUSH_MACHINES },
-  { flag: "pullRoutineAdded", id: PULL_ROUTINE_ID, name: "Back & Biceps", machines: PULL_MACHINES }
+  { flag: "pullRoutineAdded", id: PULL_ROUTINE_ID, name: "Back & Biceps", machines: PULL_MACHINES },
+  { flag: "armsRoutineAdded", id: ARMS_ROUTINE_ID, name: "Biceps & Triceps", machines: ARM_ROUTINE_EXERCISES }
 ];
 function withPresets(saved) {
   const result = { ...saved, routines: [...saved.routines] };
@@ -123,7 +125,7 @@ function readState(raw) {
       !list(raw.history, validSession, Infinity) || !list(raw.plans, validPlan, 5000) ||
       (raw.deleted !== undefined && !validDeleted(raw.deleted)) || !optional(raw.coach,validCoach) || !optional(raw.dashboard,validDashboard) ||
       !nullable(raw.active, a => validRoutine(a) && text(a.notes, 2000) &&
-        optional(a.programId,id) && optional(a.programStep,n=>whole(n,0,Number.MAX_SAFE_INTEGER)) &&
+        optional(a.programId,id) && optional(a.programStep,n=>whole(n,0,Number.MAX_SAFE_INTEGER)) && optional(a.programDay,day) &&
         optional(a.focus,value=>typeof value==="boolean") &&
         optional(a.logDay,day) && optional(a.historicalMinutes,n=>nullable(n,value=>between(value,0,1440))) &&
         between(a.elapsed, 0, Number.MAX_SAFE_INTEGER) && nullable(a.runningSince, v => between(v, 0, Date.now()))) ||

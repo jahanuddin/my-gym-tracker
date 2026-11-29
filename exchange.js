@@ -217,6 +217,42 @@ function saveWorkoutCSV(form) {
 }
 
 const aiRanges=[...statRanges,["custom","Custom dates"]];
+const aiGoals = {
+  progress:{name:"Review my progress", prompt:"Identify improvements, plateaus and a few realistic changes for the next sessions."},
+  schedule:{name:"Plan my next week", prompt:"Suggest a one-week schedule using my logged routines. Space overlapping muscle sessions and explain where to place rest days."},
+  balance:{name:"Review training balance", prompt:"Compare direct muscle-group work where the exercise names support it. Highlight gaps and distinguish direct work from secondary involvement."},
+  recovery:{name:"Compare recovery and training", prompt:"Compare same-day recovery entries and workouts if provided. Describe patterns cautiously and flag missing data. Avoid medical conclusions."}
+};
+function localProgressReview(history) {
+  const cutoff=new Date();
+  cutoff.setDate(cutoff.getDate()-89);
+  const firstDay=localDay(cutoff), today=localDay();
+  const recent=history.filter(session=>{
+    const day=localDay(new Date(session.date));
+    return day>=firstDay && day<=today;
+  });
+  const newer=new Map(), compared=new Set(), matches=[];
+  for (const session of recent) {
+    const entries=new Map();
+    for (const exercise of session.exercises) for (const set of exercise.sets) {
+      if (!strengthSet(set) || set.weight<=0) continue;
+      const lift=JSON.stringify([exerciseKey(exercise), sideOf(set)]);
+      const key=JSON.stringify([lift,set.reps]);
+      const name=exerciseName(exercise)+(sideOf(set)==="both" ? "" : " · "+sideNames[sideOf(set)]);
+      if (set.weight>(entries.get(key)?.weight ?? 0)) entries.set(key,{lift,name,reps:set.reps,weight:set.weight});
+    }
+    for (const [key,entry] of entries) {
+      if (compared.has(entry.lift)) continue;
+      if (!newer.has(key)) newer.set(key,entry);
+      else {
+        matches.push({...newer.get(key),previous:entry.weight});
+        compared.add(entry.lift);
+        if (matches.length>=5) return matches;
+      }
+    }
+  }
+  return matches;
+}
 function dayRange(preset, from, to) {
   if (preset==="custom") return day(from) && day(to) && from<=to ? {from,to} : null;
   if (!statRanges.some(([key])=>key===preset)) return null;
@@ -225,12 +261,20 @@ function dayRange(preset, from, to) {
   return {from:preset==="all" ? "" : localDay(start),to:localDay()};
 }
 function aiAnalysis() {
-  return heading("AI analysis","Prepare a local summary to copy into ChatGPT or download.")+
-    `<form class="panel" id="ai-form"><h2>Build your summary</h2><label>Date range<select name="preset" data-field="ai-range">
+  const recent=localProgressReview(sortedHistory());
+  return heading("AI analysis","Choose a question, preview your workout summary, then copy it into ChatGPT.")+
+    `<section class="panel"><h2>Progress at a glance</h2><p class="muted">Calculated on this device from the last 90 days. Compares the same exercise, gym, side and rep count.</p>
+      ${recent.length ? recent.map(row=>`<div class="item"><strong>${esc(row.name)}</strong>
+        <p>${fmt(row.previous)} → ${fmt(row.weight)} kg × ${row.reps}</p></div>`).join("") :
+        empty("Log the same exercise and rep count in two workouts to see a comparison here.")}</section>
+    <form class="panel" id="ai-form"><h2>Build your summary</h2>
+    <label>What would you like help with?<select name="goal">${Object.entries(aiGoals).map(([key,goal])=>`<option value="${key}">${goal.name}</option>`).join("")}</select></label>
+    <label>Date range<select name="preset" data-field="ai-range">
       ${aiRanges.map(([key,name])=>`<option value="${key}" ${key==="30" ? "selected" : ""}>${name}</option>`).join("")}</select></label>
       <div class="fields" id="ai-custom-dates" hidden><label>From<input name="from" type="date"></label><label>To<input name="to" type="date"></label></div>
       <label class="backup-option"><input type="checkbox" name="notes">Include workout and exercise notes</label>
       <label class="backup-option"><input type="checkbox" name="private">Include recovery check-ins and Apple workout summaries</label>
+      <p class="muted">For a recovery review, you can choose to include your private check-ins. Review the preview before sharing.</p>
       <button type="submit" class="primary">Preview summary</button></form><div id="ai-output">${aiResults()}</div>`;
 }
 function aiResults() {
@@ -241,6 +285,7 @@ function aiResults() {
       aiPreview.text.slice(0,250000)+"\n\nPreview shortened. Download the full summary." : aiPreview.text)}</textarea></label>
     <div class="row">${button("ai-copy","Copy prompt and summary",'class="primary"')}
       ${button("ai-download","Download summary")}${button("ai-json","Download JSON")}${button("ai-csv","Download workout CSV")}</div>
+    <div class="section-shortcuts"><a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT to paste the summary</a></div>
     <p id="ai-copy-status" role="status" class="muted"></p>
     ${aiPreview.data.recovery ? '<p class="muted">CSV contains workout rows only. The selected private data appears in the summary and JSON.</p>' : ""}
     </section>`;
@@ -250,11 +295,13 @@ function buildAISummary(form) {
   const range=dayRange(input.get("preset"),input.get("from"),input.get("to"));
   if (!range) return notify("Choose a valid start and end date.");
   const notes=input.has("notes"), includePrivate=input.has("private");
+  const goalKey=input.get("goal");
+  const goal=Object.prototype.hasOwnProperty.call(aiGoals,goalKey) ? aiGoals[goalKey] : aiGoals.progress;
   const within=date=>date>=range.from && date<=range.to;
   const sessions=sortedHistory().filter(h=>within(localDay(new Date(h.date))));
   const period=(range.from || "All time")+" to "+range.to;
   const best=[...records(sessions).values()].map(record=>({exercise:record.name,weightKg:record.set.weight,reps:record.set.reps}));
-  const data={period,workouts:sessions.map(session=>({
+  const data={period,goal:goal.name,workouts:sessions.map(session=>({
     date:session.date,name:session.name,gym:session.gym?.name,durationMinutes:session.duration===null ? null : session.duration/60000,
     volumeKg:totals(session.exercises).volume,...(notes ? {notes:session.notes} : {}),
     exercises:session.exercises.filter(e=>e.sets.some(set=>set.done)).map(exercise=>({
@@ -269,11 +316,22 @@ function buildAISummary(form) {
     data.appleWorkouts=state.coach.imports.filter(entry=>within(localDay(new Date(entry.start))))
       .map(({activity,start,minutes})=>({activity,start,minutes}));
   }
+  if (goalKey==="schedule") {
+    const program=state.coach.program;
+    data.savedRoutines=orderedRoutines().map(routine=>({
+      name:routine.name, days:program?.schedule?.filter(([,id])=>routine.id===id).map(([weekday])=>fullWeekdays[weekday]) ?? [],
+      exercises:routine.exercises.map(exercise=>exercise.name)
+    }));
+  }
   const volume=sessions.reduce((n,session)=>n+totals(session.exercises).volume,0);
-  const prompt="Review the workout summary below. Compare like-for-like exercises and gym machines. Identify progression, possible stalls, "+
-    "and practical changes for the next few sessions. Point out gaps in the data. Treat estimates and associations as uncertain. Avoid medical conclusions.";
+  const prompt="Use the workout summary below. "+goal.prompt+
+    " Compare like-for-like exercises and gym machines. Point out gaps in the data. Treat estimates and associations as uncertain. Avoid medical conclusions.";
   const lines=[prompt,"","WORKOUT SUMMARY",period,`${sessions.length} workouts · ${fmt(volume)} kg logged volume`,
     "", "Best sets in this period",...best.map(item=>`- ${item.exercise}: ${item.weightKg} kg × ${item.reps}`)];
+  if (data.savedRoutines?.length) {
+    lines.push("", "SAVED ROUTINES", ...data.savedRoutines.map(routine=>`- ${routine.name}`+
+      (routine.days.length ? " ("+routine.days.join(", ")+")" : "")+": "+routine.exercises.join(", ")));
+  }
   for (const session of data.workouts) {
     const duration=session.durationMinutes===null ? "" : ` · ${fmt(session.durationMinutes)} min`;
     lines.push("",`${localDay(new Date(session.date))} · ${session.name}${session.gym ? " · "+session.gym : ""}${duration} · ${fmt(session.volumeKg)} kg volume`);
