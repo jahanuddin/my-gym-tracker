@@ -110,8 +110,15 @@ const validExercise = e => e && id(e.key) && text(e.name) && e.name.trim() && te
   optional(e.gym,validGymRef) && optional(e.swappedFrom,id) && optional(e.repRange,v=>v==="" || Boolean(parseRepRange(v))) &&
   optional(e.shortPriority,value=>["auto","keep","optional"].includes(value)) && optional(e.skipped,value=>typeof value==="boolean") && optional(e.collapsed,value=>typeof value==="boolean") &&
   text(e.superset, 40) && optional(e.circuit,group=>text(group,40)) && (e.increment === undefined || nullable(e.increment, v => between(v, 0.01, 100))) && nullable(e.difficulty, v => whole(v, 1, 5)) && list(e.sets, validSet, 100) && e.sets.length;
+function validRemovedExercises(entries,count) {
+  return list(entries,entry=>entry && id(entry.id) && whole(entry.position,0,count+entries.length-1) &&
+    validExercise(entry.exercise),Infinity) &&
+    new Set(entries.map(entry=>entry.id)).size===entries.length &&
+    new Set(entries.map(entry=>entry.position)).size===entries.length;
+}
 const validRoutine = r => r && optional(r.gym,validGymRef) && id(r.id) && text(r.name) && r.name.trim() && text(r.kind) &&
-  list(r.exercises, validExercise, 100) && r.exercises.length;
+  list(r.exercises, validExercise, 100) && r.exercises.length &&
+  optional(r.removedExercises,entries=>validRemovedExercises(entries,r.exercises.length));
 const validSession = h => h && optional(h.programId,id) &&
   optional(h.programDay,day) && optional(h.gym,validGymRef) && id(h.id) && date(h.date) && text(h.name) && text(h.notes, 2000) &&
   nullable(h.duration, v => between(v, 0, Number.MAX_SAFE_INTEGER)) && list(h.exercises, validExercise, 100);

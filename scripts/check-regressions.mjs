@@ -167,3 +167,33 @@ test("preserves the workout disclosure preference and accepts older backups",()=
   saved.autoCollapse=false;
   assert.equal(readState(saved).autoCollapse,false);
 `));
+
+test("restores several removed exercises in their original order",()=>tracker(`
+  const workout=legRoutine();
+  const original=[...workout.exercises];
+  const first=removeWorkoutExercise(workout,0);
+  const second=removeWorkoutExercise(workout,0);
+  const fourth=removeWorkoutExercise(workout,1);
+  assert.deepEqual(workout.exercises,[original[2],original[4],original[5]]);
+  restoreWorkoutExercise(workout,second.id);
+  restoreWorkoutExercise(workout,first.id);
+  restoreWorkoutExercise(workout,fourth.id);
+  assert.deepEqual(workout.exercises,original);
+  assert.equal(workout.removedExercises,undefined);
+`));
+
+test("preserves removed exercises and their logged sets in an unfinished workout backup",()=>tracker(`
+  const saved=freshState();
+  saved.active={...legRoutine(),notes:"",elapsed:0,runningSince:null,focus:true,focusExercise:1};
+  const exercise=saved.active.exercises[0];
+  exercise.notes="Keep this note";
+  exercise.sets[0]={...setRow(71.5,11),done:true,rir:2};
+  const entry=removeWorkoutExercise(saved.active,0);
+  assert.equal(saved.active.focusExercise,0);
+  assert.equal(totals(saved.active.exercises).count,0);
+  const restored=readState(JSON.parse(JSON.stringify(saved))).active;
+  restoreWorkoutExercise(restored,entry.id);
+  assert.equal(restored.focusExercise,1);
+  assert.deepEqual(restored.exercises[0],exercise);
+  assert.equal(totals(restored.exercises).count,1);
+`));
