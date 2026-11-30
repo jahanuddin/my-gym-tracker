@@ -28,7 +28,7 @@ Go to **Settings → Backup and restore** to export or restore a JSON backup or 
 - `assets/` has the exercise images, icons and README screenshot.
 - `index.html`, `manifest.webmanifest` and `sw.js` are served at the site root.
 
-No build step is required. Run `python3 -m http.server 8000 --bind 127.0.0.1` from the repository, then open [localhost:8000](http://127.0.0.1:8000/). Run `node scripts/check-precache.mjs` after changing app assets, and bump the cache revision in `sw.js` for changes to precached files.
+No build step is required. Run `python3 -m http.server 8000 --bind 127.0.0.1` from the repository, then open [localhost:8000](http://127.0.0.1:8000/). Run `node scripts/check-precache.mjs` and `node scripts/check-regressions.mjs` before publishing. Bump the cache revision in `sw.js` for changes to precached files.
 
 ## Training tools
 

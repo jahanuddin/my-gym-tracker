@@ -6,7 +6,6 @@ const fmt = n => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
 const when = value => new Date(value).toLocaleDateString(undefined, { year:"numeric", month:"short", day:"numeric" });
 const loadLabel = s => s.minutes == null ? massLabel(s.weight) + " × " + s.reps : fmt(s.minutes) + " min";
 const clock = seconds => [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, "0")).join(":");
-const routes = {dashboard:"Dashboard",workouts:"Workouts",library:"Exercise library",calendar:"Calendar",analytics:"Analytics",recovery:"Recovery",ai:"AI analysis",settings:"Settings"};
 const kinds = ["Lower body","Upper body","Full body","Cardio","Custom"];
 let state = freshState();
 let editor = null;
@@ -311,7 +310,7 @@ function settings() {
   <div class="section-shortcuts">${link("gyms","Gym profiles")}${link("apple","Apple workouts")}${link("recovery","Recovery records")}${link("photos","Progress photos")}</div></section>
   <section class="panel"><h2>Install on iPhone</h2><p>In Safari, open Share and choose Add to Home Screen. Open the tracker online once from the Home Screen to prepare offline use.</p>
   <p class="muted">On a new installation, restore a private JSON backup if your history is missing.</p></section>
-  <p class="muted">Version 2.8.1</p>`;
+  <p class="muted">Version 2.8.2</p>`;
 }
 function restSettings(showSound = false) {
   const { duration, sound, vibrateRest, vibrateSets } = state.timerPreferences;
@@ -379,8 +378,21 @@ function closeExerciseGuide() {
   else dialog.removeAttribute("open");
 }
 function library() {
-  const logged = new Set(state.history.flatMap(session =>
-    session.exercises.filter(exercise => exercise.sets.some(set => set.done)).map(exercise => exercise.key)));
+  const logged = new Map();
+  for (const session of sortedHistory()) for (const exercise of session.exercises) {
+    if (!exercise.sets.some(set=>set.done)) continue;
+    if (!logged.has(exercise.key)) logged.set(exercise.key,new Map());
+    const locations=logged.get(exercise.key);
+    const key=exerciseKey(exercise);
+    const gym=gymNamed(exercise.gym?.id)?.name ?? exercise.gym?.name ?? "No gym profile";
+    if (!locations.has(key)) locations.set(key,gym);
+  }
+  function libraryStats(id) {
+    const locations=logged.get(id);
+    if (!locations) return "";
+    return `<div class="row">${[...locations].map(([key,gym])=>button("machine-stats",
+      locations.size===1 ? "View exercise stats" : "View stats · "+esc(gym),idAttr(key))).join("")}</div>`;
+  }
   const destinations = editor ? [["draft","Open routine draft"]] : [
     ...(state.active ? [["active","Current workout"]] : []),
     ...state.routines.map(r => ["routine:" + r.id, r.name]),
@@ -395,7 +407,7 @@ function library() {
       <p class="muted">${esc(e.muscles)}</p>
       ${e.targets ? `<p class="muted">${esc(e.targets)}</p>` : ""}
       <p>${esc(e.cue)}</p>
-      ${logged.has(e.id) ? button("machine-stats","View exercise stats",idAttr(e.id)) : ""}
+      ${libraryStats(e.id)}
       <form class="library-add" data-library-exercise="${esc(e.id)}">
         <label>Add to<select name="destination">${destinations.map(([value,name])=>`<option value="${esc(value)}">${esc(name)}</option>`).join("")}</select></label>
         <button class="primary">Add exercise</button>
@@ -528,7 +540,6 @@ function start(routine, { fromProgram = false, repeat = false, logDay = null } =
   if (!state.active) {
     removedSet=null;
     focusMode=false;
-    focusExercise=null;
     shortDraft=null;
     state.active = {...copy(routine),notes:"",elapsed:0,runningSince:logDay ? null : Date.now()};
     if (logDay) {
@@ -541,10 +552,12 @@ function start(routine, { fromProgram = false, repeat = false, logDay = null } =
       state.active.gym = {id:gym.id,name:gym.name};
       state.active.exercises = state.active.exercises.map(exercise=>exerciseAtGym(exercise,gym));
     }
-    if (fromProgram) {
-      state.active.programId = state.coach.program.id;
-      state.active.programStep = state.coach.program.completed;
-      if (state.coach.program.schedule) state.active.programDay=nextProgram().date;
+    const next=!repeat && !logDay ? nextProgram() : null;
+    const scheduledToday=next?.routine.id===routine.id && next.date===localDay();
+    if (next && (fromProgram || scheduledToday)) {
+      state.active.programId=state.coach.program.id;
+      state.active.programStep=state.coach.program.completed;
+      if (state.coach.program.schedule) state.active.programDay=next.date;
     }
     state.active.exercises.forEach(e => {
       delete e.skipped;
@@ -570,7 +583,8 @@ function finish() {
   const sessionDate=a.logDay ? dateAtNoon(a.logDay).toISOString() : new Date().toISOString();
   const duration=a.logDay ? (a.historicalMinutes==null ? null : a.historicalMinutes*60000) : elapsed(a);
   const session={id:uid(),date:sessionDate,name:a.name,duration,notes:a.notes,
-    exercises:a.exercises,...(a.gym ? {gym:a.gym} : {}),...(a.programId ? {programId:a.programId} : {})};
+    exercises:a.exercises,...(a.gym ? {gym:a.gym} : {}),...(a.programId ? {programId:a.programId} : {}),
+    ...(a.programDay ? {programDay:a.programDay} : {})};
   state.history.unshift(session);
   noteWorkoutChange();
   const improved=recordAwards(state.history,session.id);
@@ -617,12 +631,14 @@ function patchField(target, object, field) {
     return;
   }
   const minimum = Number(target.min), maximum = Number(target.max), n = target.valueAsNumber;
+  const bounds=field==="weight" ? [0,1000] : field==="increment" ? [0.01,100] : null;
   const nullableField = ["difficulty","rir","rpe","minutes","increment","historicalMinutes"].includes(field) || (field === "rest" && "done" in object);
   if (target.value === "" && nullableField) object[field]=null;
   else if (between(n,minimum,maximum) && (target.step === "any" || Number.isInteger(n))) {
-    object[field]=["weight","increment"].includes(field) ? storedMass(n,object[field]) : n;
+    const value=bounds ? storedMass(n,object[field],...bounds) : n;
+    if (!bounds || between(value,...bounds)) object[field]=value;
   }
-  target.value=(["weight","increment"].includes(field) ? displayMass(object[field]) : object[field]) ?? "";
+  target.value=(bounds ? massFieldValue(object[field],...bounds) : object[field]) ?? "";
 }
 function chosenExercise(key) {
   const machine = EXERCISE_CATALOG.find(e => e.id === key && e.equipment);
@@ -732,8 +748,11 @@ $("content").addEventListener("change", event=>{
     $("content").querySelector('[data-field="calendar-jump"]')?.focus({preventScroll:true});
     return;
   }
-  if (field==="focus-exercise") {
-    focusExercise=Number(target.value);
+  if (field==="focus-exercise" && state.active) {
+    const index=Number(target.value);
+    if (!whole(index,0,state.active.exercises.length-1)) return;
+    state.active.focusExercise=index;
+    persist();
     render();
     $("content").querySelector('[data-field="focus-exercise"]')?.focus({preventScroll:true});
     return;
@@ -778,7 +797,7 @@ $("content").addEventListener("change", event=>{
   }
   if (field==="weight-day") {
     const value=recoveryEntry(target.value)?.values.weight;
-    target.form.elements.weight.value=displayMass(value) ?? "";
+    target.form.elements.weight.value=massFieldValue(value,recoveryFields.weight.min,recoveryFields.weight.max) ?? "";
     return;
   }
   if (field === "recovery-day") return chooseRecoveryDay(target.value);
@@ -954,7 +973,10 @@ document.addEventListener("click", event=>{
       const skipping=action==="skip-exercise";
       if (skipping) exercise.skipped=true;
       else delete exercise.skipped;
-      if (focusMode) focusExercise=skipping ? null : index;
+      if (focusMode) {
+        if (skipping) delete a.focusExercise;
+        else a.focusExercise=index;
+      }
       persist();
       notify(exercise.name+(skipping ? " skipped. Logged sets kept." : " restored."));
       render();
@@ -976,7 +998,7 @@ document.addEventListener("click", event=>{
       if (!a) return;
       focusMode=!focusMode;
       a.focus=focusMode;
-      focusExercise=null;
+      delete a.focusExercise;
       persist();
       render();
       $("content").querySelector('[data-action="focus-toggle"]')?.focus({preventScroll:true});
@@ -996,7 +1018,8 @@ document.addEventListener("click", event=>{
       const planned=findRoutine(shortDraft.id);
       if (!planned) return;
       const {exercises}=shortRoutine(planned,shortDraft.minutes,state.timerPreferences.duration);
-      const fromProgram=shortDraft.program && nextProgram()?.routine.id===planned.id;
+      const next=nextProgram();
+      const fromProgram=next?.routine.id===planned.id && (shortDraft.program || next.date===localDay());
       return start({id:uid(),name:planned.name.slice(0,192)+" · Short",kind:planned.kind,exercises},{fromProgram});
     }
     case "short-cancel": shortDraft=null; break;
@@ -1164,15 +1187,15 @@ document.addEventListener("click", event=>{
         prepareRestSound();
         const next=nextGroupedExercise(current,exercise,row);
         if (next) {
+          const nextIndex=current.exercises.indexOf(next);
+          if (focusMode) a.focusExercise=nextIndex;
           startTimer(0,"");
           notify(setTypes[s.type]+" · Next exercise is "+next.name+".");
-          const nextIndex=current.exercises.indexOf(next);
-          if (focusMode) focusExercise=nextIndex;
-          else $("content").querySelector('[data-exercise="'+nextIndex+'"]')?.scrollIntoView({block:"start"});
+          if (!focusMode) $("content").querySelector('[data-exercise="'+nextIndex+'"]')?.scrollIntoView({block:"start"});
         } else {
           if (focusMode) {
             const first=firstStationForNextRound(current,exercise,row);
-            if (first) focusExercise=current.exercises.indexOf(first);
+            a.focusExercise=first ? current.exercises.indexOf(first) : index;
           }
           startTimer(restFor(exercise,s),exercise.name);
         }
@@ -1198,6 +1221,7 @@ document.addEventListener("click", event=>{
       if (findRoutine(a.id)) a.exercises=copy(findRoutine(a.id).exercises)
         .map(exercise=>exerciseAtGym(exercise,activeGym() || workoutGymSnapshot()));
       a.exercises.forEach(e=>{delete e.skipped;e.sets.forEach(s=>{s.done=false;});});
+      delete a.focusExercise;
       a.elapsed=0;
       a.runningSince=a.logDay ? null : Date.now();
       startTimer(0,""); break;
@@ -1276,6 +1300,7 @@ $("backup-file").addEventListener("change",event=>restoreBackup(event.target));
 $("apple-file").addEventListener("change",event=>importAppleFile(event.target));
 $("csv-file").addEventListener("change",event=>previewWorkoutCSV(event.target));
 window.addEventListener("hashchange",()=>{
+  if ($("exercise-guide").open) closeExerciseGuide();
   if (route()!=="ai") aiPreview=null;
   if (route()!=="csv") csvPreview=null;
   if (route()!=="workouts") shortDraft=null;
