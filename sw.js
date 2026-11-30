@@ -2,7 +2,7 @@
 
 // Bump this revision whenever a precached file changes.
 const cachePrefix = "gym-tracker:" + self.registration.scope + ":";
-const cacheName = cachePrefix + "restore-exercises-1";
+const cacheName = cachePrefix + "previous-weights-1";
 const shell = [
   "./", "index.html", "manifest.webmanifest", "src/theme.css",
   "src/exercises.js", "src/exercise-guides.js", "src/coach.js", "src/data.js", "src/weekly.js",

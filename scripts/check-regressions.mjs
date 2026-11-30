@@ -197,3 +197,18 @@ test("preserves removed exercises and their logged sets in an unfinished workout
   assert.deepEqual(restored.exercises[0],exercise);
   assert.equal(totals(restored.exercises).count,1);
 `));
+
+test("shows a completed previous weight beside the current value",()=>tracker(`
+  const current=setRow(30,10);
+  const prior={...setRow(25,12),done:true};
+  const field=setWeightInput(current,prior,1,0);
+  assert(field.includes("(last 25 kg)"));
+  assert(field.includes('value="30"'));
+  assert(field.includes('aria-describedby="previous-weight-1-0"'));
+  assert.equal(lastSetDetail(prior),"Last time · 12 reps");
+  assert.equal(previousWeightText({...prior,done:false}),"");
+  assert.equal(previousWeightText({...prior,minutes:8}),"");
+  assert.equal(previousWeightText({...prior,weight:0}),"(last 0 kg)");
+  state.unit="lb";
+  assert.equal(previousWeightText(prior),"(last 55.12 lb)");
+`));

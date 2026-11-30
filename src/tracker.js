@@ -77,10 +77,6 @@ function select(label, field, value, options) {
 function area(label,field,value) {
   return `<label>${label}<textarea data-field="${field}" maxlength="2000">${esc(value)}</textarea></label>`;
 }
-function comparison(previous, current, index) {
-  const last = comparableSet(current[index],index,current,previous?.exercise.sets);
-  return last?.done ? `<small>Previous ${loadLabel(last)}</small>` : "";
-}
 function targetPreview(exercise) {
   const range = parseRepRange(exercise.repRange);
   const suggestion = workoutTarget(exercise);
@@ -142,13 +138,19 @@ function exerciseCard(e,i,mode,length) {
       ${plateCalculator(e,building)}
     </details>
     ${removedSet?.exercise===e ? `<p>${button("undo-removed-set","Undo remove set",e.sets.length>=100 ? "disabled" : "")}</p>` : ""}
-    ${e.sets.map((s,j) => `<div class="set" data-set="${j}"><div class="row between"><strong>Set ${j+1}</strong>${comparison(previous,e.sets,j)}
+    ${e.sets.map((s,j) => {
+      const last=comparableSet(s,j,e.sets,previous?.exercise.sets);
+      const detail=lastSetDetail(last);
+      return `<div class="set" data-set="${j}"><div class="row between"><strong>Set ${j+1}</strong>
+      ${building ? "" : `<small data-last-set-detail ${detail ? "" : "hidden"}>${detail}</small>`}
       ${building ? button("remove-set","Remove set",e.sets.length === 1 ? "disabled" : "") : button("tick",s.done ? "✓ Done" : "Mark done",`aria-pressed="${s.done}" aria-label="Set ${j+1} ${s.done ? "done" : "complete"}"`)}</div>
-      <div class="fields">${massInput("Weight","weight",s.weight,0,1000)}${numeric("Reps","reps",s.reps,1,200)}
+      <div class="fields">${building ? massInput("Weight","weight",s.weight,0,1000) : setWeightInput(s,last,i,j)}
+      ${numeric("Reps","reps",s.reps,1,200)}
       ${select("Set type","type",s.type,Object.entries(setTypes))}
       ${select("Side","side",sideOf(s),Object.entries(sideNames))}</div>
       ${!building ? button("repeat-set","Repeat last set",previousSetInExercise(e,j) ? "" : "hidden") : ""}
-      <details><summary>Set details</summary><div class="fields">${numeric("Rest (s)","rest",s.rest,0,3600)}${numeric("RIR","rir",s.rir,0,10)}${numeric("RPE","rpe",s.rpe,1,10,"any")}${numeric("Cardio time (min)","minutes",s.minutes,0.1,1440,"any")}</div>${!building ? button("remove-set","Remove set",e.sets.length === 1 ? "disabled" : "") : ""}</details></div>`).join("")}
+      <details><summary>Set details</summary><div class="fields">${numeric("Rest (s)","rest",s.rest,0,3600)}${numeric("RIR","rir",s.rir,0,10)}${numeric("RPE","rpe",s.rpe,1,10,"any")}${numeric("Cardio time (min)","minutes",s.minutes,0.1,1440,"any")}</div>${!building ? button("remove-set","Remove set",e.sets.length === 1 ? "disabled" : "") : ""}</details></div>`;
+    }).join("")}
     <div class="row">${button("add-set","Add set",e.sets.length >= 100 ? "disabled" : "")}
     ${button("add-pair","Add left/right pair",e.sets.length > 98 ? "disabled" : "")}
     ${button("move-up","Move up",i === 0 ? "disabled" : "")}${button("move-down","Move down",i === length-1 ? "disabled" : "")}
@@ -321,7 +323,7 @@ function settings() {
   <div class="section-shortcuts">${link("gyms","Gym profiles")}${link("apple","Apple workouts")}${link("recovery","Recovery records")}${link("photos","Progress photos")}</div></section>
   <section class="panel"><h2>Install on iPhone</h2><p>In Safari, open Share and choose Add to Home Screen. Open the tracker online once from the Home Screen to prepare offline use.</p>
   <p class="muted">On a new installation, restore a private JSON backup if your history is missing.</p></section>
-  <p class="muted">Version 2.8.4</p>`;
+  <p class="muted">Version 2.8.5</p>`;
 }
 function restSettings(showSound = false) {
   const { duration, sound, vibrateRest, vibrateSets } = state.timerPreferences;
@@ -927,6 +929,8 @@ $("content").addEventListener("change", event=>{
   if (exercise && ["weight","increment","side","type","minutes","repRange","reps"].includes(field)) {
     refreshExerciseTools(container,exercise);
   }
+  if (!editor && exercise && (["side","type","minutes"].includes(field) ||
+      (changed && ["name","equipment"].includes(field)))) refreshPreviousSets(container,exercise);
   if (exercise && field==="rest" && !editor) refreshRestLabels();
   if (!editor) { persist(); activeSummary(); }
 });

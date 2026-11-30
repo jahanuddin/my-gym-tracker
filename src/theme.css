@@ -163,3 +163,8 @@ fieldset{min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px
 .exercise-card-title{flex:1;min-width:85px}
 .exercise-card-title small{display:block}
 .exercise-rest-controls{margin:10px 0}
+
+.weight-caption{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:4px}
+[data-previous-weight]{color:var(--accent);font-size:.8rem;font-weight:650}
+.set>.fields{align-items:end}
+@media(max-width:490px){.set>.fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
