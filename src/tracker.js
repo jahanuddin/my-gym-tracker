@@ -101,11 +101,20 @@ function exerciseCard(e,i,mode,length) {
   const swap = swapOptions(e,building ? selectedGym() : activeGym());
   const canSaveSwap = !building && templateExerciseIndex(state.active,e) >= 0;
   const editIdentity = building || (!reference && !e.sets.some(s => s.done));
-  return `<article class="panel" data-exercise="${i}"><div class="row">
-    ${exercisePicture(reference,true)}
-    <div><h3>${esc(e.name || "New exercise")}</h3><small>${esc([e.muscle,e.equipment].filter(Boolean).join(" · "))}</small></div>
-    ${!building ? button("exercise-rest","Rest") : ""}</div>
-    ${!building && !state.active.logDay ? `<p class="muted" data-rest-explanation>${restExplanation(e)}</p>` : ""}
+  const collapsed=!building && Boolean(e.collapsed);
+  const toggleLabel=collapsed ? "Expand" : "Collapse";
+  const bodyId="exercise-body-"+i;
+  const picture=exercisePicture(reference,true);
+  return `<article class="panel" data-exercise="${i}"><div class="row exercise-card-header">
+    ${building ? picture : `<span data-exercise-thumbnail ${collapsed || !picture ? "hidden" : ""}>${picture}</span>`}
+    <div class="exercise-card-title"><h3 ${building ? "" : 'tabindex="-1"'}>${esc(e.name || "New exercise")}</h3>
+    <small>${esc([e.muscle,e.equipment].filter(Boolean).join(" · "))}</small>
+    ${building ? "" : `<small data-exercise-progress>${exerciseStatus(e)}</small>`}</div>
+    ${building ? "" : button("toggle-exercise",toggleLabel,`aria-expanded="${!collapsed}" aria-controls="${bodyId}"
+      aria-label="${toggleLabel} ${esc(e.name)}"`)}</div>
+    <div id="${bodyId}" data-exercise-body ${collapsed ? "hidden" : ""}>
+    ${!building ? `<div class="row exercise-rest-controls">${button("exercise-rest","Rest")}
+      ${state.active.logDay ? "" : `<small data-rest-explanation>${restExplanation(e)}</small>`}</div>` : ""}
     ${!building && e.circuit ? `<p class="muted">Circuit · ${esc(e.circuit)}</p>` : ""}
     ${!building && e.settings ? `<p class="muted">Setup · ${esc(e.settings)}</p>` : ""}
     ${!building && e.notes ? `<p class="muted">Exercise notes · ${esc(e.notes)}</p>` : ""}
@@ -144,7 +153,7 @@ function exerciseCard(e,i,mode,length) {
     ${button("add-pair","Add left/right pair",e.sets.length > 98 ? "disabled" : "")}
     ${button("move-up","Move up",i === 0 ? "disabled" : "")}${button("move-down","Move down",i === length-1 ? "disabled" : "")}
     ${!building ? button("skip-exercise","Skip exercise") : ""}
-    ${button("remove-exercise","Remove exercise",length === 1 ? "disabled" : "")}</div></article>`;
+    ${button("remove-exercise","Remove exercise",length === 1 ? "disabled" : "")}</div></div></article>`;
 }
 function addExercise() {
   return `<div class="panel">${select("Add exercise","addExercise","",[["","Choose an exercise"],...EXERCISE_CATALOG.map(e=>[e.id,e.name]),["custom","Custom exercise"]])}
@@ -302,6 +311,8 @@ function settings() {
   <section class="panel"><h2>Training preferences</h2>
   ${select("Weight units","unit",state.unit,[["kg","Kilograms"],["lb","Pounds"]])}
   <p class="muted">Workout and recovery displays use this unit. Backup files and workout CSV exports store weights in kg.</p>
+  ${select("Auto-collapse and advance","auto-collapse",String(state.autoCollapse),[["true","On"],["false","Off"]])}
+  <p class="muted">In the full workout view, the last set closes the exercise and opens the next unfinished one.</p>
   ${muscleGoalSettings()}</section>
   <section class="panel"><h2>Appearance</h2>${select("Theme","theme",state.theme,[["dark","Dark"],["light","Light"]])}
   ${select("Accent colour","accent",state.accent,[["lime","Lime"],["blue","Blue"],["amber","Amber"]])}</section>
@@ -310,7 +321,7 @@ function settings() {
   <div class="section-shortcuts">${link("gyms","Gym profiles")}${link("apple","Apple workouts")}${link("recovery","Recovery records")}${link("photos","Progress photos")}</div></section>
   <section class="panel"><h2>Install on iPhone</h2><p>In Safari, open Share and choose Add to Home Screen. Open the tracker online once from the Home Screen to prepare offline use.</p>
   <p class="muted">On a new installation, restore a private JSON backup if your history is missing.</p></section>
-  <p class="muted">Version 2.8.2</p>`;
+  <p class="muted">Version 2.8.3</p>`;
 }
 function restSettings(showSound = false) {
   const { duration, sound, vibrateRest, vibrateSets } = state.timerPreferences;
@@ -561,6 +572,7 @@ function start(routine, { fromProgram = false, repeat = false, logDay = null } =
     }
     state.active.exercises.forEach(e => {
       delete e.skipped;
+      delete e.collapsed;
       e.sets.forEach(s => { s.done=false; });
     });
     persist();
@@ -583,7 +595,7 @@ function finish() {
   const sessionDate=a.logDay ? dateAtNoon(a.logDay).toISOString() : new Date().toISOString();
   const duration=a.logDay ? (a.historicalMinutes==null ? null : a.historicalMinutes*60000) : elapsed(a);
   const session={id:uid(),date:sessionDate,name:a.name,duration,notes:a.notes,
-    exercises:a.exercises,...(a.gym ? {gym:a.gym} : {}),...(a.programId ? {programId:a.programId} : {}),
+    exercises:a.exercises.map(({collapsed,...exercise})=>exercise),...(a.gym ? {gym:a.gym} : {}),...(a.programId ? {programId:a.programId} : {}),
     ...(a.programDay ? {programDay:a.programDay} : {})};
   state.history.unshift(session);
   noteWorkoutChange();
@@ -788,6 +800,11 @@ $("content").addEventListener("change", event=>{
     persist();
     return;
   }
+  if (field==="auto-collapse") {
+    state.autoCollapse=target.value==="true";
+    persist();
+    return;
+  }
   if (field==="weekly-goal") {
     const goal=Number(target.value);
     if (!whole(goal,1,7)) return;
@@ -894,7 +911,10 @@ $("content").addEventListener("change", event=>{
     }
     // A changed machine or name gets a separate history identity.
     exercise.key=uid();
-    if (field === "name") container.querySelector("h3").textContent=exercise.name || "New exercise";
+    if (field === "name") {
+      container.querySelector("h3").textContent=exercise.name || "New exercise";
+      if (!editor && !focusMode) syncExerciseCard(container,exercise);
+    }
   }
   if (exercise && ["weight","increment","side","type","minutes","repRange","reps"].includes(field)) {
     refreshExerciseTools(container,exercise);
@@ -958,6 +978,13 @@ document.addEventListener("click", event=>{
       persist();
       b.setAttribute("aria-pressed",String(state.timerPreferences.keepAwake));
       return syncWakeLock();
+    case "toggle-exercise":
+      if (editor || focusMode || !exercise || exercise.skipped) return;
+      if (exercise.collapsed) delete exercise.collapsed;
+      else exercise.collapsed=true;
+      syncExerciseCard(b.closest("[data-exercise]"),exercise);
+      persist();
+      return;
     case "repeat-set": {
       const before=exercise && previousSetInExercise(exercise,row);
       if (!before || exercise.skipped) return;
@@ -1182,31 +1209,49 @@ document.addEventListener("click", event=>{
       b.textContent=s.done ? "✓ Done" : "Mark done";
       b.setAttribute("aria-pressed",s.done);
       b.setAttribute("aria-label","Set "+(row+1)+(s.done ? " done" : " complete"));
-      if (s.done && !a.logDay) {
+      const liveCompletion=s.done && !a.logDay;
+      const nextStation=liveCompletion ? nextGroupedExercise(a,exercise,row) : null;
+      const collapse=!focusMode && state.autoCollapse && s.done && !unfinishedExercise(exercise);
+      let nextExercise=nextStation;
+      if (collapse) {
+        exercise.collapsed=true;
+        nextExercise ??= (liveCompletion ? firstStationForNextRound(a,exercise,row) : null) ??
+          nextUnfinishedExercise(a,index);
+      }
+      if (!focusMode && nextExercise) delete nextExercise.collapsed;
+      if (liveCompletion) {
         if (state.timerPreferences.vibrateSets) vibrate(35);
         prepareRestSound();
-        const next=nextGroupedExercise(current,exercise,row);
-        if (next) {
-          const nextIndex=current.exercises.indexOf(next);
-          if (focusMode) a.focusExercise=nextIndex;
-          startTimer(0,"");
-          notify(setTypes[s.type]+" · Next exercise is "+next.name+".");
-          if (!focusMode) $("content").querySelector('[data-exercise="'+nextIndex+'"]')?.scrollIntoView({block:"start"});
-        } else {
-          if (focusMode) {
-            const first=firstStationForNextRound(current,exercise,row);
-            a.focusExercise=first ? current.exercises.indexOf(first) : index;
-          }
-          startTimer(restFor(exercise,s),exercise.name);
+        if (focusMode) {
+          const next=nextStation ?? firstStationForNextRound(a,exercise,row);
+          a.focusExercise=next ? a.exercises.indexOf(next) : index;
         }
+        startTimer(nextStation ? 0 : restFor(exercise,s),nextStation ? "" : exercise.name);
       } else persist();
+
+      if (nextStation && !collapse) notify(setTypes[s.type]+" · Next exercise is "+nextStation.name+".");
       if (focusMode) {
         render();
         $("content").querySelector(".focus-log, [data-action=finish]")?.focus({preventScroll:true});
         return;
       }
-      refreshExerciseTools(b.closest("[data-exercise]"),exercise);
-      return activeSummary();
+      const card=b.closest("[data-exercise]");
+      refreshExerciseTools(card,exercise);
+      syncExerciseCard(card,exercise);
+      activeSummary();
+      if (nextExercise) {
+        const nextIndex=a.exercises.indexOf(nextExercise);
+        const nextCard=$("content").querySelector('[data-exercise="'+nextIndex+'"]');
+        syncExerciseCard(nextCard,nextExercise);
+        nextCard.scrollIntoView({block:"start"});
+        if (collapse) nextCard.querySelector("h3").focus({preventScroll:true});
+      } else if (collapse) {
+        const save=$("content").querySelector('[data-action="finish"]');
+        save.scrollIntoView({block:"center"});
+        save.focus({preventScroll:true});
+      }
+      if (collapse) notify(exercise.name+" complete. "+(nextExercise ? "Next is "+nextExercise.name+"." : "Ready to save your session."));
+      return;
     }
     case "pause":
       a.elapsed=elapsed(a);
@@ -1220,7 +1265,11 @@ document.addEventListener("click", event=>{
       if (!confirm("Reset this workout and clear its completed sets?")) return;
       if (findRoutine(a.id)) a.exercises=copy(findRoutine(a.id).exercises)
         .map(exercise=>exerciseAtGym(exercise,activeGym() || workoutGymSnapshot()));
-      a.exercises.forEach(e=>{delete e.skipped;e.sets.forEach(s=>{s.done=false;});});
+      a.exercises.forEach(e=>{
+        delete e.skipped;
+        delete e.collapsed;
+        e.sets.forEach(s=>{s.done=false;});
+      });
       delete a.focusExercise;
       a.elapsed=0;
       a.runningSince=a.logDay ? null : Date.now();
