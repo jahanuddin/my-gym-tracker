@@ -107,7 +107,7 @@ function exerciseCard(e,i,mode,length) {
   const picture=exercisePicture(reference,true);
   return `<article class="panel" data-exercise="${i}"><div class="row exercise-card-header">
     ${building ? picture : `<span data-exercise-thumbnail ${collapsed || !picture ? "hidden" : ""}>${picture}</span>`}
-    <div class="exercise-card-title"><h3 ${building ? "" : 'tabindex="-1"'}>${esc(e.name || "New exercise")}</h3>
+    <div class="exercise-card-title"><h3 tabindex="-1">${esc(e.name || "New exercise")}</h3>
     <small>${esc([e.muscle,e.equipment].filter(Boolean).join(" · "))}</small>
     ${building ? "" : `<small data-exercise-progress>${exerciseStatus(e)}</small>`}</div>
     ${building ? "" : button("toggle-exercise",toggleLabel,`aria-expanded="${!collapsed}" aria-controls="${bodyId}"
@@ -161,7 +161,7 @@ function addExercise() {
 }
 function workouts() {
   if (editor) return heading("Workout builder") + `<div class="panel fields">${input("Routine name","name",editor.name,'maxlength="200" required')}${select("Workout type","kind",editor.kind,kinds.map(k=>[k,k]))}</div>
-    ${editor.exercises.map((e,i)=>exerciseCard(e,i,"edit",editor.exercises.length)).join("")}${addExercise()}
+    ${removedExercisesPanel(editor)}${editor.exercises.map((e,i)=>exerciseCard(e,i,"edit",editor.exercises.length)).join("")}${addExercise()}
     <div class="row">${button("save-routine","Save routine",'class="primary"')}${button("cancel-editor","Cancel")}</div>`;
   if (state.active) {
     const a=state.active,t=totals(a.exercises);
@@ -175,7 +175,7 @@ function workouts() {
       `<div class="metrics">${metric(t.count+"/"+t.slots,"Sets completed")}${metric(massLabel(t.volume),"Session volume")}
       ${a.logDay ? `<div class="panel"><strong id="past-minutes">${esc(a.historicalMinutes ?? "—")}</strong><small>Workout minutes</small></div>` : '<div class="panel"><strong id="duration"></strong><small>Workout time</small></div>'}</div>
       <progress id="set-progress" aria-label="Sets completed" value="${t.count}" max="${t.slots}"></progress>
-      ${skippedSets(a.exercises) ? `<p class="muted">${skippedSets(a.exercises)} sets skipped</p>` : ""}` +
+      ${skippedSets(a.exercises) ? `<p class="muted">${skippedSets(a.exercises)} sets skipped</p>` : ""}${removedExercisesPanel(a)}` +
       (focusMode ? focusPanel(a) : `<div class="panel row">${!a.logDay ? button("pause",a.runningSince===null ? "Resume workout" : "Pause workout") : ""}
         ${button("reuse","Use last session’s weights")}${button("reset","Reset workout")}${button("discard","Discard workout",'class="danger"')}${link("deleted","Deleted items")}</div>
         ${a.exercises.map((e,i)=>exerciseCard(e,i,"active",a.exercises.length)).join("")}${addExercise()}`) +
@@ -189,7 +189,7 @@ function workouts() {
     deletionUndo("routine") + weeklyRecommendation() +
     orderedRoutines().map(r=>`<section class="panel"><div class="row between"><h2>${esc(r.name)}</h2>
     ${routineWeekdays(r) ? `<span class="workout-day">${esc(routineWeekdays(r))}</span>` : ""}</div>
-    <p class="muted">${esc(r.kind)} · ${r.exercises.length} exercises</p><div class="row">
+    <p class="muted">${esc(r.kind)} · ${r.exercises.length} exercises${r.removedExercises?.length ? " · "+r.removedExercises.length+" removed" : ""}</p><div class="row">
     ${button("start","Start",idAttr(r.id)+' class="primary"')}${button("short-open","Short workout",idAttr(r.id))}${button("edit","Edit",idAttr(r.id))}${button("duplicate","Duplicate",idAttr(r.id))}${button("delete-routine","Delete",idAttr(r.id)+' class="danger"')}</div></section>`).join("");
 }
 function deletionUndo(kind) {
@@ -321,7 +321,7 @@ function settings() {
   <div class="section-shortcuts">${link("gyms","Gym profiles")}${link("apple","Apple workouts")}${link("recovery","Recovery records")}${link("photos","Progress photos")}</div></section>
   <section class="panel"><h2>Install on iPhone</h2><p>In Safari, open Share and choose Add to Home Screen. Open the tracker online once from the Home Screen to prepare offline use.</p>
   <p class="muted">On a new installation, restore a private JSON backup if your history is missing.</p></section>
-  <p class="muted">Version 2.8.3</p>`;
+  <p class="muted">Version 2.8.4</p>`;
 }
 function restSettings(showSound = false) {
   const { duration, sound, vibrateRest, vibrateSets } = state.timerPreferences;
@@ -553,6 +553,7 @@ function start(routine, { fromProgram = false, repeat = false, logDay = null } =
     focusMode=false;
     shortDraft=null;
     state.active = {...copy(routine),notes:"",elapsed:0,runningSince:logDay ? null : Date.now()};
+    delete state.active.removedExercises;
     if (logDay) {
       state.active.logDay=logDay;
       state.active.historicalMinutes=null;
@@ -591,7 +592,14 @@ function repeatWorkout(last=sortedHistory()[0]) {
 function finish() {
   const a=state.active, t=totals(a.exercises);
   const skipped=skippedSets(a.exercises);
-  if (!t.count || (t.count+skipped<t.slots && !confirm(`Save this partial workout (${t.count}/${t.slots-skipped} sets)?`))) return;
+  if (!t.count) return;
+  const partial=t.count+skipped<t.slots;
+  const removedLogs=a.removedExercises?.some(({exercise})=>exercise.sets.some(set=>set.done));
+  if (partial || removedLogs) {
+    const label=partial ? `Save this partial workout (${t.count}/${t.slots-skipped} sets)?` : "Save this workout?";
+    const warning=removedLogs ? " Restore exercises first if you want to keep their logged sets in this session." : "";
+    if (!confirm(label+warning)) return;
+  }
   const sessionDate=a.logDay ? dateAtNoon(a.logDay).toISOString() : new Date().toISOString();
   const duration=a.logDay ? (a.historicalMinutes==null ? null : a.historicalMinutes*60000) : elapsed(a);
   const session={id:uid(),date:sessionDate,name:a.name,duration,notes:a.notes,
@@ -1262,7 +1270,10 @@ document.addEventListener("click", event=>{
       state.active=null;
       startTimer(0,""); break;
     case "reset":
-      if (!confirm("Reset this workout and clear its completed sets?")) return;
+      if (!confirm("Reset this workout and clear its completed sets?" +
+        (a.removedExercises?.length ? " This also clears the Removed exercises list." : ""))) return;
+      delete a.removedExercises;
+      removedSet=null;
       if (findRoutine(a.id)) a.exercises=copy(findRoutine(a.id).exercises)
         .map(exercise=>exerciseAtGym(exercise,activeGym() || workoutGymSnapshot()));
       a.exercises.forEach(e=>{
@@ -1321,10 +1332,34 @@ document.addEventListener("click", event=>{
       current.exercises[next]=exercise;
       if (!editor) persist(); break;
     }
-    case "remove-exercise":
-      if (exercise.sets.some(s=>s.done) && !confirm("Remove this exercise and its completed sets?")) return;
-      current.exercises.splice(index,1);
-      if (!editor) persist(); break;
+    case "remove-exercise": {
+      if (!exercise || current.exercises.length<=1) return;
+      if (exercise.sets.some(set=>set.done) && !confirm("Move this exercise and its logged sets to Removed exercises?")) return;
+      const entry=removeWorkoutExercise(current,index);
+      if (!editor) persist();
+      notify(entry.exercise.name+" moved to Removed exercises.");
+      render();
+      const undo=$("content").querySelector('[data-action="restore-exercise"][data-id="'+entry.id+'"]');
+      undo.scrollIntoView({block:"center"});
+      undo.focus({preventScroll:true});
+      return;
+    }
+    case "restore-exercise": {
+      if (!current) return;
+      if (current.exercises.length>=100) return notify("This workout already has 100 exercises. Remove one to make room.");
+      const result=restoreWorkoutExercise(current,id);
+      if (!result) return;
+      if (focusMode && !editor && unfinishedExercise(result.exercise)) a.focusExercise=result.index;
+      if (!editor) persist();
+      notify(result.exercise.name+" restored.");
+      render();
+      const content=$("content");
+      const restored=content.querySelector(`[data-exercise="${result.index}"] h3, [data-exercise="${result.index}"] .focus-log`);
+      const target=restored ?? $("removed-exercises-title") ?? content.querySelector(".focus-log, [data-action=finish]");
+      target?.scrollIntoView({block:"center"});
+      target?.focus({preventScroll:true});
+      return;
+    }
     case "export": return exportBackup();
     case "import": return $("backup-file").click();
     default: return;

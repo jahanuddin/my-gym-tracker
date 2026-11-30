@@ -125,3 +125,42 @@ function syncExerciseCard(card,exercise) {
   toggle.setAttribute("aria-label",label+" "+exercise.name);
   toggle.setAttribute("aria-expanded",String(!collapsed));
 }
+
+function removedExercisesPanel(workout) {
+  const removed=workout.removedExercises;
+  if (!removed?.length) return "";
+  return `<section class="panel" aria-labelledby="removed-exercises-title">
+    <h2 id="removed-exercises-title" tabindex="-1">Removed exercises</h2>
+    ${removed.map(({id,exercise})=>`<div class="item row between">
+      <div><strong>${esc(exercise.name)}</strong><p class="muted">${exerciseStatus(exercise)}</p></div>
+      ${button("restore-exercise","Restore",idAttr(id)+` aria-label="Restore ${esc(exercise.name)}"`)}</div>`).join("")}
+    </section>`;
+}
+function removeWorkoutExercise(workout,index) {
+  const removed=workout.removedExercises ??= [];
+  // Positions include earlier removals so restoring in any order keeps the original slots.
+  let position=index;
+  for (const entry of [...removed].sort((a,b)=>a.position-b.position)) {
+    if (entry.position<=position) position++;
+  }
+  const [exercise]=workout.exercises.splice(index,1);
+  if (!exercise.name.trim()) exercise.name="Custom exercise";
+  const entry={id:uid(),position,exercise};
+  removed.unshift(entry);
+  if (workout.focusExercise===index) delete workout.focusExercise;
+  else if (workout.focusExercise>index) workout.focusExercise--;
+  return entry;
+}
+function restoreWorkoutExercise(workout,id) {
+  const removed=workout.removedExercises;
+  const entry=removed?.find(item=>item.id===id);
+  if (!entry || workout.exercises.length>=100) return null;
+  const index=entry.position-removed.filter(item=>item.position<entry.position).length;
+  const {exercise}=entry;
+  delete exercise.collapsed;
+  workout.exercises.splice(index,0,exercise);
+  removed.splice(removed.indexOf(entry),1);
+  if (!removed.length) delete workout.removedExercises;
+  if (workout.focusExercise>=index) workout.focusExercise++;
+  return {exercise,index};
+}
