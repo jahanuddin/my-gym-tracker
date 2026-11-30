@@ -59,9 +59,9 @@ function focusPanel(workout) {
     ${exercise.notes ? `<p class="muted">Exercise notes · ${esc(exercise.notes)}</p>` : ""}
     ${lastExerciseSetup(last,exercise)}
     ${workout.logDay ? "" : `<div data-target-preview>${targetPreview(exercise)}</div>`}
-    <div data-set="${row}"><p class="muted">${previous?.done ? "Last time · "+loadLabel(previous) : "No matching set logged yet."}</p>
+    <div data-set="${row}"><p class="muted" data-last-set-detail>${lastSetDetail(previous) || "No matching set logged yet."}</p>
     <div class="fields">
-      ${set.minutes===null ? massInput("Weight","weight",set.weight,0,1000)+numeric("Reps","reps",set.reps,1,200) :
+      ${set.minutes===null ? setWeightInput(set,previous,index,row)+numeric("Reps","reps",set.reps,1,200) :
         numeric("Cardio time (min)","minutes",set.minutes,0.1,1440,"any")}
       ${numeric("RIR","rir",set.rir,0,10)}${numeric("RPE","rpe",set.rpe,1,10,"any")}
       </div>${workout.logDay ? "" : `<p class="muted" data-rest-explanation>${restExplanation(exercise,set)}</p>`}

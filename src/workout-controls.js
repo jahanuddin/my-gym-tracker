@@ -164,3 +164,36 @@ function restoreWorkoutExercise(workout,id) {
   if (workout.focusExercise>=index) workout.focusExercise++;
   return {exercise,index};
 }
+
+function lastSetDetail(set) {
+  if (!set?.done) return "";
+  return "Last time · "+(set.minutes===null ? set.reps+(set.reps===1 ? " rep" : " reps") : fmt(set.minutes)+" min");
+}
+function previousWeightText(set) {
+  return set?.done && set.minutes===null ? "(last "+massLabel(set.weight)+")" : "";
+}
+function setWeightInput(set, previous, exerciseIndex, row) {
+  return massInput("Weight","weight",set.weight,0,1000,{
+    hintId:"previous-weight-"+exerciseIndex+"-"+row,
+    hintText:previousWeightText(previous)
+  });
+}
+function refreshPreviousSets(card,exercise) {
+  const history=latestExercise(state.history,exerciseKey(exercise));
+  for (const row of card.querySelectorAll("[data-set]")) {
+    const index=Number(row.dataset.set);
+    const previous=comparableSet(exercise.sets[index],index,exercise.sets,history?.exercise.sets);
+    const detail=row.querySelector("[data-last-set-detail]");
+    const text=lastSetDetail(previous);
+    detail.textContent=text || (focusMode ? "No matching set logged yet." : "");
+    detail.hidden=!detail.textContent;
+    const hint=row.querySelector("[data-previous-weight]");
+    if (!hint) continue;
+    const weight=previousWeightText(previous);
+    hint.textContent=weight;
+    hint.hidden=!weight;
+    const field=row.querySelector('[data-field="weight"]');
+    if (weight) field.setAttribute("aria-describedby",hint.id);
+    else field.removeAttribute("aria-describedby");
+  }
+}
