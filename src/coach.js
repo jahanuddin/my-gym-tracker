@@ -122,15 +122,15 @@ function gymProfiles() {
     <p class="muted">New workouts use the selected gym. Machine records are grouped by gym and equipment.</p></section>` +
     (gymEditor !== null ? `<form id="gym-form" class="panel"><h2>${edited.id ? "Edit gym profile" : "New gym profile"}</h2>
       <div class="fields"><label>Gym name<input name="name" maxlength="100" required value="${esc(edited.name)}"></label>
-      <label>Bar weight (${massUnit()})<input name="bar" type="number" inputmode="decimal" min="0" max="${displayMass(100)}" step="any" required value="${displayMass(edited.bar)}"></label>
-      <label>Plate inventory per side (${massUnit()})<input name="plates" value="${esc(edited.plates.map(value=>displayMass(value)).join(", "))}" maxlength="250"></label></div>
+      <label>Bar weight (${massUnit()})<input name="bar" type="number" inputmode="decimal" min="0" max="${displayMass(100,8)}" step="any" required value="${massFieldValue(edited.bar,0,100)}"></label>
+      <label>Plate inventory per side (${massUnit()})<input name="plates" value="${esc(edited.plates.map(value=>massFieldValue(value,0.01,100)).join(", "))}" maxlength="250"></label></div>
       <p class="muted">Enter one value for each available plate per side. Repeat weights for extra plates, for example 20, 20, 5, 2.5.</p>
       <details><summary>Available machines and settings</summary><div class="grid">${[...catalog].map(([key,name])=>{
         const config = edited.machines.find(m=>m.key===key);
         return `<fieldset class="machine-config" data-machine="${esc(key)}"><legend>${esc(name)}</legend>
           <label><input type="checkbox" name="available" ${config ? "checked" : ""}>Available</label>
           <label>Seat or machine settings<input name="machine-settings" maxlength="200" value="${esc(config?.settings)}"></label>
-          <label>Load increment (${massUnit()})<input name="machine-increment" type="number" inputmode="decimal" step="any" min="${displayMass(0.01,8)}" max="${displayMass(100)}" value="${displayMass(config?.increment,config?.increment===0.01 ? 8 : 4) ?? ""}"></label></fieldset>`;
+          <label>Load increment (${massUnit()})<input name="machine-increment" type="number" inputmode="decimal" step="any" min="${displayMass(0.01,8)}" max="${displayMass(100,8)}" value="${massFieldValue(config?.increment,0.01,100) ?? ""}"></label></fieldset>`;
       }).join("")}</div></details>
       <div class="row"><button class="primary">Save gym</button>${button("gym-cancel","Cancel")}
       ${edited.id ? button("gym-delete","Delete gym",idAttr(edited.id)+' class="danger"') : ""}</div></form>` : "");
@@ -141,12 +141,12 @@ function saveGym(form) {
   const plateText = String(data.get("plates")).trim();
   const previous=gymNamed(gymEditor);
   const gym = {id:previous?.id ?? uid(), name,
-    bar:storedMass(Number(data.get("bar")),previous?.bar),
-    plates:plateText ? plateText.split(",").map((part,i)=>storedMass(Number(part.trim()),previous?.plates[i])) : [],
+    bar:storedMass(Number(data.get("bar")),previous?.bar,0,100),
+    plates:plateText ? plateText.split(",").map((part,i)=>storedMass(Number(part.trim()),previous?.plates[i],0.01,100)) : [],
     machines:[...form.querySelectorAll("[data-machine]")].filter(field=>field.querySelector('[name="available"]').checked).map(field=>{
       const increment = field.querySelector('[name="machine-increment"]').value;
       return {key:field.dataset.machine, settings:field.querySelector('[name="machine-settings"]').value.trim(),
-        increment:increment === "" ? null : storedMass(Number(increment),previous?.machines.find(machine=>machine.key===field.dataset.machine)?.increment)};
+        increment:increment === "" ? null : storedMass(Number(increment),previous?.machines.find(machine=>machine.key===field.dataset.machine)?.increment,0.01,100)};
     })};
   if (!validGym(gym)) return notify("Check the gym name, bar weight, plate values and machine increments.");
   const index = state.coach.gyms.findIndex(item=>item.id===gym.id);
@@ -212,12 +212,12 @@ function plateLoad(total, bar, inventory) {
 function plateCalculator(exercise, building) {
   const isMachine = exercise.equipment.toLowerCase().includes("plate-loaded");
   const gym = building ? selectedGym() : activeGym();
-  const plates = gym ? gym.plates.map(value=>displayMass(value)) : massUnit()==="lb" ? [45,25,10,5,2.5] : [20,10,5,2.5,1.25];
-  const bar = isMachine ? 0 : gym ? displayMass(gym.bar) : massUnit()==="lb" ? 45 : 20;
+  const plates = gym ? gym.plates.map(value=>massFieldValue(value,0.01,100)) : massUnit()==="lb" ? [45,25,10,5,2.5] : [20,10,5,2.5,1.25];
+  const bar = isMachine ? 0 : gym ? massFieldValue(gym.bar,0,100) : massUnit()==="lb" ? 45 : 20;
   const weight = exercise.sets.find(set=>set.type==="working" && set.minutes===null)?.weight ?? 0;
   return `<form class="plate-form"><div class="fields">
-    <label>Total load (${massUnit()})<input name="total" type="number" inputmode="decimal" min="0" max="${displayMass(1000)}" step="any" required value="${displayMass(weight)}"></label>
-    <label>${isMachine ? "Base load" : "Bar"} (${massUnit()})<input name="base" type="number" inputmode="decimal" min="0" max="${displayMass(100)}" step="any" required value="${bar}"></label>
+    <label>Total load (${massUnit()})<input name="total" type="number" inputmode="decimal" min="0" max="${displayMass(1000,8)}" step="any" required value="${massFieldValue(weight,0,1000)}"></label>
+    <label>${isMachine ? "Base load" : "Bar"} (${massUnit()})<input name="base" type="number" inputmode="decimal" min="0" max="${displayMass(100,8)}" step="any" required value="${bar}"></label>
     <label>Available plates per side (${massUnit()})<input name="plates" value="${plates.join(", ")}" maxlength="250"></label></div>
     <button>Calculate plates</button><p role="status" class="muted"></p></form>`;
 }
@@ -227,8 +227,8 @@ function calculatePlates(form) {
   const raw = String(data.get("plates")).trim();
   const plates = raw ? raw.split(",").map(value=>Number(value.trim())) : [];
   const status = form.querySelector('[role="status"]');
-  if (!between(total,0,displayMass(1000)) || !between(bar,0,displayMass(100)) ||
-      !list(plates,n=>between(n,displayMass(0.01,8),displayMass(100)),40)) {
+  if (!between(total,0,displayMass(1000,8)) || !between(bar,0,displayMass(100,8)) ||
+      !list(plates,n=>between(n,displayMass(0.01,8),displayMass(100,8)),40)) {
     status.textContent="Check the load, base weight and plate values.";
     return;
   }
@@ -318,7 +318,8 @@ function muscleMap() {
 function parseWorkoutDate(value) {
   if (typeof value !== "string") return null;
   const timestamp = value.replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) ([+-]\d\d)(\d\d)$/,"$1T$2$3:$4");
-  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/.test(timestamp) || !date(timestamp)) return null;
+  if (!/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/.test(timestamp) ||
+      !day(timestamp.slice(0,10)) || !date(timestamp)) return null;
   return new Date(timestamp).toISOString();
 }
 function importedWorkout(entry) {

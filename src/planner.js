@@ -1,7 +1,6 @@
 "use strict";
 
 let focusMode = false;
-let focusExercise = null;
 let shortDraft = null;
 let calendarDay = null;
 let calendarMonth = null;
@@ -46,7 +45,7 @@ function focusPanel(workout) {
   const undo=skipped.length ? `<section class="panel"><h2>Skipped exercises</h2>
     ${skipped.map(({exercise,index})=>`<div class="item row between"><span>${esc(exercise.name)}</span>
     ${button("unskip-exercise","Undo skip",`data-index="${index}" aria-label="Undo skip for ${esc(exercise.name)}"`)}</div>`).join("")}</section>` : "";
-  const current=available.find(item=>item.index===focusExercise) || available[0];
+  const current=available.find(item=>item.index===workout.focusExercise) || available[0];
   if (!current) return `<section class="panel"><h2>No sets left in this workout</h2><p>Save the session below.</p></section>`+undo;
   const {exercise,index}=current;
   const row=exercise.sets.findIndex(s=>!s.done), set=exercise.sets[row];
@@ -142,9 +141,13 @@ function weekFor(dayValue) {
   sunday.setDate(sunday.getDate()+6);
   return {from:localDay(monday),to:localDay(sunday)};
 }
-function missedTrainingDays(from,to,sessions) {
+function missedTrainingDays(from,to,history) {
   const today=localDay(), plan=state.coach.program;
-  const trainingDays=new Set(sessions.map(session=>localDay(new Date(session.date))));
+  const trainingDays=new Set();
+  for (const session of history) {
+    trainingDays.add(localDay(new Date(session.date)));
+    if (session.programDay && session.programId===plan?.id) trainingDays.add(session.programDay);
+  }
   const planned=new Set(state.plans.filter(item=>findRoutine(item.routineId)).map(item=>item.day));
   if (plan?.started && plan.rotation.some(findRoutine)) {
     for (const date=dateAtNoon(from);localDay(date)<=to;date.setDate(date.getDate()+1)) {
@@ -173,7 +176,7 @@ function weeklyReview(dayValue, history) {
   }
   const today=localDay();
   const consistency=weeklyConsistency(days.filter(session=>localDay(new Date(session.date))<=today),state.weeklyGoal,to);
-  const missed=missedTrainingDays(from,to,days);
+  const missed=missedTrainingDays(from,to,history);
   const earlier=dateAtNoon(from);
   earlier.setDate(earlier.getDate()-1);
   const advice=weeklyAdvice(missed,muscleSets,consistency,to<today);

@@ -47,9 +47,9 @@ function recoveryInput(key,value) {
     return `<label>${field.label}<select name="${key}"><option value="">Skip</option>${field.rating.map((name,index)=>
       `<option value="${index+1}" ${value===index+1 ? "selected" : ""}>${index+1} · ${name}</option>`).join("")}</select></label>`;
   }
-  const weight=key==="weight", shown=weight ? displayMass(value) : value;
+  const weight=key==="weight", shown=weight ? massFieldValue(value,field.min,field.max) : value;
   return `<label>${weight ? "Body weight ("+massUnit()+")" : field.label}<input type="number" name="${key}" value="${shown ?? ""}"
-    min="${weight ? displayMass(field.min,8) : field.min}" max="${weight ? displayMass(field.max) : field.max}" step="${field.integer ? "1" : "any"}" inputmode="${field.integer ? "numeric" : "decimal"}"></label>`;
+    min="${weight ? displayMass(field.min,8) : field.min}" max="${weight ? displayMass(field.max,8) : field.max}" step="${field.integer ? "1" : "any"}" inputmode="${field.integer ? "numeric" : "decimal"}"></label>`;
 }
 function recoveryRangeEntries() {
   const start=new Date();
@@ -141,7 +141,7 @@ function saveRecovery(form) {
   const prior=recoveryEntry(input.get("day"))?.values;
   for (const key of Object.keys(recoveryFields)) {
     const value=input.get(key);
-    if (typeof value==="string" && value!=="") values[key]=key==="weight" ? storedMass(Number(value),prior?.weight) : Number(value);
+    if (typeof value==="string" && value!=="") values[key]=key==="weight" ? storedMass(Number(value),prior?.weight,recoveryFields.weight.min,recoveryFields.weight.max) : Number(value);
   }
   const entry={day:input.get("day"),values};
   if (!validRecoveryEntry(entry) || entry.day>localDay()) return notify("Enter at least one valid measurement for today or an earlier date.");
@@ -175,7 +175,7 @@ function saveWeightCheckIn(form) {
   const fields=new FormData(form);
   const date=fields.get("day"), value=fields.get("weight");
   const prior=recoveryEntry(date);
-  const weight=storedMass(Number(value),prior?.values.weight);
+  const weight=storedMass(Number(value),prior?.values.weight,recoveryFields.weight.min,recoveryFields.weight.max);
   if (!day(date) || date>localDay() || !value || !validRecoveryValue(weight,recoveryFields.weight))
     return notify("Enter a valid weight for today or an earlier date.");
   if (!prior && state.coach.recovery.length>=10000) return notify("Remove a check-in before saving another.");

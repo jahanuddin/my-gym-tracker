@@ -1,8 +1,8 @@
 "use strict";
 
 const initialBackup = () => ({lastExport:null,pendingSince:null,snoozedUntil:0});
-const validBackup = backup => backup && nullable(backup.lastExport,n=>between(n,0,8640000000000000)) &&
-  nullable(backup.pendingSince,n=>between(n,0,8640000000000000)) && between(backup.snoozedUntil,0,8640000000000000);
+const validBackup = backup => backup && nullable(backup.lastExport,n=>between(n,0,MAX_TIMESTAMP)) &&
+  nullable(backup.pendingSince,n=>between(n,0,MAX_TIMESTAMP)) && between(backup.snoozedUntil,0,MAX_TIMESTAMP);
 function migratedBackup(history) {
   let earliest=Infinity;
   for (const workout of history) earliest=Math.min(earliest,Date.parse(workout.date));
@@ -113,7 +113,6 @@ async function restoreBackup(field) {
     removedSet=null;
     trashedItem=null;
     focusMode=Boolean(state.active?.focus);
-    focusExercise=null;
     notify("Backup restored.");
     render();
   } catch {

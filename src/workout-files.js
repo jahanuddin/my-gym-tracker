@@ -96,6 +96,19 @@ function csvDuration(value) {
   return (hours*3600+minutes*60+seconds)*1000;
 }
 const sessionKey = (date,title) => Math.floor(Date.parse(date)/60000)+"|"+normal(title);
+function csvWeight(cell) {
+  const kg=cell("weightkg"), lb=cell("weightlb","weightlbs");
+  const unit=normal(cell("weightunit","unit"));
+  const declared=["kg","kgs","kilograms"].includes(unit) ? "kg" :
+    ["lb","lbs","pounds"].includes(unit) ? "lb" : null;
+  // A row can use one of two unit-labelled columns. Reject rows that fill both.
+  if ((kg && lb) || (kg && declared==="lb") || (lb && declared==="kg")) return null;
+  const raw=kg || lb || cell("weight");
+  const weight=raw ? csvNumber(raw) : 0;
+  const unitForRow=kg ? "kg" : lb ? "lb" : declared;
+  const max=unitForRow==="kg" ? 1000 : 1000*poundsPerKilogram;
+  return between(weight,0,max) ? {weight,unit:unitForRow} : null;
+}
 function readWorkoutCSV(input) {
   const [header,...rows]=parseCSV(input);
   const fields=new Map(header?.map((value,index)=>[fieldName(value),index]));
@@ -105,25 +118,18 @@ function readWorkoutCSV(input) {
   const workouts=new Map();
   let skipped=0, missingUnits=false;
   for (const row of rows) {
-    const cell=(...keys)=>{
-      const key=keys.find(key=>fields.has(key));
-      return String(row[fields.get(key)] ?? "").trim();
-    };
+    const cell=(...keys)=>keys.map(key=>(row[fields.get(key)] ?? "").trim()).find(Boolean) ?? "";
     const date=csvDate(cell(hevy ? "starttime" : "date"));
     const title=cell(hevy ? "title" : "workoutname").slice(0,200);
     const exercise=cell(hevy ? "exercisetitle" : "exercisename").slice(0,150);
     const time=csvNumber(cell("durationseconds","seconds"));
     const reps=csvNumber(cell("reps"));
-    const rawLoad=cell("weightkg","weightlbs","weight");
-    const weight=csvNumber(rawLoad) ?? (rawLoad ? -1 : 0);
-    if (!date || !title || !exercise || !between(weight,0,2205) ||
+    const load=csvWeight(cell);
+    if (!date || !title || !exercise || !load ||
         (!whole(reps,1,200) && !between(time,1,86400))) { skipped++; continue; }
     const minutes=between(time,1,86400) && !whole(reps,1,200) ? time/60 : null;
     if (minutes!==null && minutes<0.1) {skipped++;continue;}
-    const unitCell=normal(cell("weightunit","unit"));
-    const unit=fields.has("weightlbs") || ["lb","lbs","pounds"].includes(unitCell) ? "lb" :
-      fields.has("weightkg") || ["kg","kilograms"].includes(unitCell) ? "kg" : null;
-    if (weight>0 && !unit) missingUnits=true;
+    if (load.weight>0 && !load.unit) missingUnits=true;
     const key=sessionKey(date,title);
     const end=hevy ? csvDate(cell("endtime")) : null;
     const duration=end && Date.parse(end)>=Date.parse(date) ? Date.parse(end)-Date.parse(date) : csvDuration(cell("duration","workoutduration"));
@@ -139,7 +145,7 @@ function readWorkoutCSV(input) {
       typeValue.includes("failure") || typeValue==="f" ? "failure" :
       typeValue==="amrap" ? "amrap" : "working";
     const rpe=csvNumber(cell("rpe")), rir=csvNumber(cell("rir"));
-    item.sets.push({weight,reps:whole(reps,1,200) ? reps : 1,minutes,unit,type,
+    item.sets.push({...load,reps:whole(reps,1,200) ? reps : 1,minutes,type,
       rpe:between(rpe,1,10) ? rpe : null,rir:whole(rir,0,10) ? rir : null});
   }
   if (!workouts.size) throw Error("No usable set rows were found in this file.");

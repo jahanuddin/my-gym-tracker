@@ -2,6 +2,7 @@
 
 const LEGACY_KEY = "my-gym-tracker-v1";
 const KEY = "my-gym-tracker-v2";
+const MAX_TIMESTAMP = 8640000000000000;
 const copy = value => JSON.parse(JSON.stringify(value));
 const uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
 const setTypes = { working:"Working", warmup:"Warm-up", superset:"Superset", drop:"Drop set", failure:"Failure", amrap:"AMRAP", circuit:"Circuit" };
@@ -95,7 +96,7 @@ function migrate(old) {
     id: h.id, date: h.date, name: "Leg day", duration: null, notes: "", exercises: legExercises(h.sets)
   }));
   result.backup=migratedBackup(result.history);
-  if (between(old.deadline, 0, 8640000000000000)) {
+  if (between(old.deadline, 0, MAX_TIMESTAMP)) {
     result.timer = { ...emptyTimer(), deadline: old.deadline, name: text(old.timerName) ? old.timerName : "" };
   }
   return result;
@@ -111,7 +112,8 @@ const validExercise = e => e && id(e.key) && text(e.name) && e.name.trim() && te
   text(e.superset, 40) && optional(e.circuit,group=>text(group,40)) && (e.increment === undefined || nullable(e.increment, v => between(v, 0.01, 100))) && nullable(e.difficulty, v => whole(v, 1, 5)) && list(e.sets, validSet, 100) && e.sets.length;
 const validRoutine = r => r && optional(r.gym,validGymRef) && id(r.id) && text(r.name) && r.name.trim() && text(r.kind) &&
   list(r.exercises, validExercise, 100) && r.exercises.length;
-const validSession = h => h && optional(h.programId,id) && optional(h.gym,validGymRef) && id(h.id) && date(h.date) && text(h.name) && text(h.notes, 2000) &&
+const validSession = h => h && optional(h.programId,id) &&
+  optional(h.programDay,day) && optional(h.gym,validGymRef) && id(h.id) && date(h.date) && text(h.name) && text(h.notes, 2000) &&
   nullable(h.duration, v => between(v, 0, Number.MAX_SAFE_INTEGER)) && list(h.exercises, validExercise, 100);
 const validPlan = p => p && id(p.id) && id(p.routineId) && day(p.day);
 const validDeleted = d => d && list(d.routines, entry => entry && validRoutine(entry.routine) &&
@@ -132,18 +134,24 @@ function readState(raw) {
       !optional(raw.weeklyGoal,goal=>whole(goal,1,7)) ||
       !nullable(raw.active, a => validRoutine(a) && text(a.notes, 2000) &&
         optional(a.programId,id) && optional(a.programStep,n=>whole(n,0,Number.MAX_SAFE_INTEGER)) && optional(a.programDay,day) &&
-        optional(a.focus,value=>typeof value==="boolean") &&
+        optional(a.focus,value=>typeof value==="boolean") && optional(a.focusExercise,index=>whole(index,0,99)) &&
         optional(a.logDay,day) && optional(a.historicalMinutes,n=>nullable(n,value=>between(value,0,1440))) &&
-        between(a.elapsed, 0, Number.MAX_SAFE_INTEGER) && nullable(a.runningSince, v => between(v, 0, Date.now()))) ||
-      !between(raw.timer?.deadline, 0, 8640000000000000) || !text(raw.timer.name) ||
+        between(a.elapsed, 0, Number.MAX_SAFE_INTEGER) && nullable(a.runningSince, v => between(v, 0, MAX_TIMESTAMP))) ||
+      !between(raw.timer?.deadline, 0, MAX_TIMESTAMP) || !text(raw.timer.name) ||
       (raw.timer.remaining !== undefined && !nullable(raw.timer.remaining, v => between(v, 1, 3600000))) ||
       (raw.timerPreferences !== undefined && !(raw.timerPreferences &&
         nullable(raw.timerPreferences.duration, v => whole(v, 15, 600)) && typeof raw.timerPreferences.sound === "boolean" &&
         ["keepAwake","vibrateRest","vibrateSets"].every(key=>optional(raw.timerPreferences[key],value=>typeof value==="boolean"))))) {
     throw new Error("Invalid version 2 backup");
   }
+  let active=raw.active;
+  const now=Date.now();
+  if (active?.runningSince > now) {
+    // The device clock may have moved back since the workout was started.
+    active={...active,runningSince:now};
+  }
   return withPresets({
-    ...raw, unit:raw.unit ?? "kg", accent:raw.accent ?? "lime", deleted: raw.deleted ?? emptyDeleted(), timer: { ...emptyTimer(), ...raw.timer },
+    ...raw, active, unit:raw.unit ?? "kg", accent:raw.accent ?? "lime", deleted: raw.deleted ?? emptyDeleted(), timer: { ...emptyTimer(), ...raw.timer },
     timerPreferences:{...defaultTimerPreferences(),...raw.timerPreferences}, coach:{...emptyCoach(),...raw.coach},
     dashboard:raw.dashboard ?? dashboardDefaults(), backup:raw.backup ?? migratedBackup(raw.history), weeklyGoal:raw.weeklyGoal ?? 3
   });

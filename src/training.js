@@ -12,7 +12,8 @@ function exerciseSessions(history, key) {
   }).sort((a,b) => Date.parse(b.date) - Date.parse(a.date));
 }
 function comparableSet(set, index, current, previous) {
-  const matches = row => row.type===set.type && sideOf(row)===sideOf(set);
+  const matches = row => row.type===set.type && sideOf(row)===sideOf(set) &&
+    (row.minutes===null)===(set.minutes===null);
   const position = current.slice(0,index).filter(matches).length;
   return previous?.filter(matches)[position];
 }

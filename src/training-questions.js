@@ -3,7 +3,7 @@
 function questionRange(question) {
   const words={one:1,two:2,three:3,six:6,twelve:12};
   const match=question.match(/\b(\d{1,3}|one|two|three|six|twelve)\s+(day|week|month|year)s?\b/);
-  const days=match ? Math.min(3650,Math.max(1,(Number(match[1]) || words[match[1]]) * {day:1,week:7,month:30,year:365}[match[2]])) : 90;
+  const days=match ? Math.min(3650,Math.max(1,(words[match[1]] ?? Number(match[1])) * {day:1,week:7,month:30,year:365}[match[2]])) : 90;
   return /\ball[ -]time\b/.test(question) ? "all" : String(days);
 }
 function progressQuestions() {
@@ -91,7 +91,7 @@ function answerTrainingQuestion(form) {
     return dayValue>=cutoff && dayValue<=today;
   });
   const lifts=matchedLifts(question,history);
-  const period=range==="all" ? "all time" : "the last "+range+" days";
+  const period=range==="all" ? "all time" : range==="1" ? "today" : "the last "+range+" days";
   if (lifts.length) {
     output.innerHTML=lifts.map(([key,{exercise}])=>{
       const trends=comparableTrends(exerciseSessions(history,key));
@@ -108,7 +108,7 @@ function answerTrainingQuestion(form) {
   } else if (/\b(volume|sets|reps|frequency|workouts|sessions|consisten[a-z]*)\b/.test(question) && !/\b(my|for)\s+(bench|squat|deadlift|row)\b/.test(question)) {
     const exercises=history.flatMap(session=>session.exercises);
     const trained=new Set(history.map(session=>localDay(new Date(session.date)))).size;
-    output.textContent=`Across ${period}, you logged ${history.length} workouts on ${trained} days, with ${exercises.flatMap(exercise=>exercise.sets).filter(strengthSet).length} strength sets and ${massLabel(totals(exercises).volume)} of working volume.`;
+    output.textContent=`${range==="1" ? "Today" : "Across "+period}, you logged ${history.length} workouts on ${trained} days, with ${exercises.flatMap(exercise=>exercise.sets).filter(strengthSet).length} strength sets and ${massLabel(totals(exercises).volume)} of working volume.`;
   } else {
     output.textContent="No matching lift with logged weights in "+period+". Try its name from workout history, or ask how many workouts you logged in the last 30 days.";
   }
