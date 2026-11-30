@@ -65,7 +65,7 @@ function freshState() {
   return withPresets({
     version: 2, theme: "dark", unit:"kg", accent:"lime", routines: [legRoutine()], history: [], plans: [],
     deleted: emptyDeleted(), active: null, timer: emptyTimer(), timerPreferences: defaultTimerPreferences(),
-    coach: emptyCoach(), dashboard: dashboardDefaults(), backup:initialBackup(), weeklyGoal:3
+    coach: emptyCoach(), dashboard: dashboardDefaults(), backup:initialBackup(), weeklyGoal:3, autoCollapse:true
   });
 }
 const between = (v, min, max) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
@@ -108,7 +108,7 @@ const validSet = s => s && Object.prototype.hasOwnProperty.call(setTypes, s.type
 const validExercise = e => e && id(e.key) && text(e.name) && e.name.trim() && text(e.muscle) &&
   text(e.equipment) && whole(e.rest, 0, 3600) && text(e.settings) && text(e.notes, 2000) &&
   optional(e.gym,validGymRef) && optional(e.swappedFrom,id) && optional(e.repRange,v=>v==="" || Boolean(parseRepRange(v))) &&
-  optional(e.shortPriority,value=>["auto","keep","optional"].includes(value)) && optional(e.skipped,value=>typeof value==="boolean") &&
+  optional(e.shortPriority,value=>["auto","keep","optional"].includes(value)) && optional(e.skipped,value=>typeof value==="boolean") && optional(e.collapsed,value=>typeof value==="boolean") &&
   text(e.superset, 40) && optional(e.circuit,group=>text(group,40)) && (e.increment === undefined || nullable(e.increment, v => between(v, 0.01, 100))) && nullable(e.difficulty, v => whole(v, 1, 5)) && list(e.sets, validSet, 100) && e.sets.length;
 const validRoutine = r => r && optional(r.gym,validGymRef) && id(r.id) && text(r.name) && r.name.trim() && text(r.kind) &&
   list(r.exercises, validExercise, 100) && r.exercises.length;
@@ -132,6 +132,7 @@ function readState(raw) {
       !optional(raw.accent,accent=>["lime","blue","amber"].includes(accent)) ||
       !optional(raw.muscleGoal,validMuscleGoal) ||
       !optional(raw.weeklyGoal,goal=>whole(goal,1,7)) ||
+      !optional(raw.autoCollapse,value=>typeof value==="boolean") ||
       !nullable(raw.active, a => validRoutine(a) && text(a.notes, 2000) &&
         optional(a.programId,id) && optional(a.programStep,n=>whole(n,0,Number.MAX_SAFE_INTEGER)) && optional(a.programDay,day) &&
         optional(a.focus,value=>typeof value==="boolean") && optional(a.focusExercise,index=>whole(index,0,99)) &&
@@ -153,7 +154,8 @@ function readState(raw) {
   return withPresets({
     ...raw, active, unit:raw.unit ?? "kg", accent:raw.accent ?? "lime", deleted: raw.deleted ?? emptyDeleted(), timer: { ...emptyTimer(), ...raw.timer },
     timerPreferences:{...defaultTimerPreferences(),...raw.timerPreferences}, coach:{...emptyCoach(),...raw.coach},
-    dashboard:raw.dashboard ?? dashboardDefaults(), backup:raw.backup ?? migratedBackup(raw.history), weeklyGoal:raw.weeklyGoal ?? 3
+    dashboard:raw.dashboard ?? dashboardDefaults(), backup:raw.backup ?? migratedBackup(raw.history), weeklyGoal:raw.weeklyGoal ?? 3,
+    autoCollapse:raw.autoCollapse ?? true
   });
 }
 

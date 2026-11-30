@@ -141,3 +141,29 @@ test("keeps zero-day progress questions in a valid date range",()=>tracker(`
   assert.equal(questionRange("how has my bench changed over three months?"),"90");
   assert.equal(questionRange("training volume of all time"),"all");
 `));
+
+test("advances past skipped exercises and wraps to remaining work",()=>tracker(`
+  const workout=legRoutine();
+  const [first,completed,skipped,last]=workout.exercises;
+  workout.exercises=[first,completed,skipped,last];
+  completed.sets.forEach(set=>{set.done=true;});
+  skipped.skipped=true;
+  last.collapsed=true;
+  assert.equal(nextUnfinishedExercise(workout,1),last);
+  last.sets.forEach(set=>{set.done=true;});
+  assert.equal(nextUnfinishedExercise(workout,3),first);
+  first.sets.forEach(set=>{set.done=true;});
+  assert.equal(nextUnfinishedExercise(workout,0),undefined);
+`));
+
+test("preserves the workout disclosure preference and accepts older backups",()=>tracker(`
+  const saved=freshState();
+  delete saved.autoCollapse;
+  saved.active={...legRoutine(),notes:"",elapsed:0,runningSince:null};
+  saved.active.exercises[0].collapsed=true;
+  const loaded=readState(JSON.parse(JSON.stringify(saved)));
+  assert.equal(loaded.autoCollapse,true);
+  assert.equal(loaded.active.exercises[0].collapsed,true);
+  saved.autoCollapse=false;
+  assert.equal(readState(saved).autoCollapse,false);
+`));

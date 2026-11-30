@@ -159,3 +159,7 @@ fieldset{min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px
 #exercise-guide::backdrop{background:rgba(0,0,0,.75)}
 .exercise-guide-heading{align-items:flex-start}
 .exercise-guide-heading h2{flex:1;margin:6px 0}
+
+.exercise-card-title{flex:1;min-width:85px}
+.exercise-card-title small{display:block}
+.exercise-rest-controls{margin:10px 0}

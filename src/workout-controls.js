@@ -103,3 +103,25 @@ function firstStationForNextRound(workout,exercise,row) {
   return workout.exercises.find(station=>!station.skipped && station[type]?.trim()===group &&
     station.sets.some(set=>set.type===type && !set.done)) ?? null;
 }
+
+const unfinishedExercise = exercise => !exercise.skipped && exercise.sets.some(set=>!set.done);
+function nextUnfinishedExercise(workout,index) {
+  return workout.exercises.slice(index+1).find(unfinishedExercise) ?? workout.exercises.find(unfinishedExercise);
+}
+function exerciseStatus(exercise) {
+  const completed=exercise.sets.filter(set=>set.done).length;
+  const count=completed+" of "+exercise.sets.length+(exercise.sets.length===1 ? " set" : " sets");
+  return completed===exercise.sets.length ? count+" · Complete" : count;
+}
+function syncExerciseCard(card,exercise) {
+  const collapsed=Boolean(exercise.collapsed);
+  const label=collapsed ? "Expand" : "Collapse";
+  const thumbnail=card.querySelector("[data-exercise-thumbnail]");
+  thumbnail.hidden=collapsed || !thumbnail.firstElementChild;
+  card.querySelector("[data-exercise-body]").hidden=collapsed;
+  card.querySelector("[data-exercise-progress]").textContent=exerciseStatus(exercise);
+  const toggle=card.querySelector('[data-action="toggle-exercise"]');
+  toggle.textContent=label;
+  toggle.setAttribute("aria-label",label+" "+exercise.name);
+  toggle.setAttribute("aria-expanded",String(!collapsed));
+}
