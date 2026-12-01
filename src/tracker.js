@@ -68,8 +68,11 @@ function recordList(best, limit = Infinity) {
 function input(label, field, value, attrs = "") {
   return `<label>${label}<input data-field="${field}" value="${esc(value)}" ${attrs}></label>`;
 }
-function numeric(label, field, value, min, max, step = 1, hint = "") {
-  return input(label,field,value,`type="number" min="${min}" max="${max}" step="${step}" inputmode="${step === 1 ? "numeric" : "decimal"}" ${hint}`);
+function numeric(label, field, value, min, max, step = 1, {hintId,hintText}={}) {
+  const caption=hintId ? `<span class="set-field-caption"><span id="${hintId}-label">${label}</span>
+    <small id="${hintId}" data-previous-for="${field}" ${hintText ? "" : "hidden"}>${esc(hintText)}</small></span>` : label;
+  const attributes=hintId ? `aria-labelledby="${hintId}-label"${hintText ? ` aria-describedby="${hintId}"` : ""}` : "";
+  return input(caption,field,value,`type="number" min="${min}" max="${max}" step="${step}" inputmode="${step === 1 ? "numeric" : "decimal"}" ${attributes}`);
 }
 function select(label, field, value, options) {
   return `<label>${label}<select data-field="${field}">${options.map(([key,name]) => `<option value="${esc(key)}" ${key === value ? "selected" : ""}>${esc(name)}</option>`).join("")}</select></label>`;
@@ -144,8 +147,7 @@ function exerciseCard(e,i,mode,length) {
       return `<div class="set" data-set="${j}"><div class="row between"><strong>Set ${j+1}</strong>
       ${building ? "" : `<small data-last-set-detail ${detail ? "" : "hidden"}>${detail}</small>`}
       ${building ? button("remove-set","Remove set",e.sets.length === 1 ? "disabled" : "") : button("tick",s.done ? "✓ Done" : "Mark done",`aria-pressed="${s.done}" aria-label="Set ${j+1} ${s.done ? "done" : "complete"}"`)}</div>
-      <div class="fields">${building ? massInput("Weight","weight",s.weight,0,1000) : setWeightInput(s,last,i,j)}
-      ${numeric("Reps","reps",s.reps,1,200)}
+      <div class="fields">${setLoadInputs(s,last,building ? null : i+"-"+j)}
       ${select("Set type","type",s.type,Object.entries(setTypes))}
       ${select("Side","side",sideOf(s),Object.entries(sideNames))}</div>
       ${!building ? button("repeat-set","Repeat last set",previousSetInExercise(e,j) ? "" : "hidden") : ""}
@@ -188,7 +190,7 @@ function workouts() {
   return heading("Workouts","Build a routine or start a saved workout.")+
     `<div class="row">${button("new","Create routine",'class="primary"')}${state.history.length ? button("repeat","Repeat last workout") : ""}</div>
     <div class="section-shortcuts">${link("deleted","Deleted items")}${link("setup","Programme templates and setup")}</div>`+
-    deletionUndo("routine") + weeklyRecommendation() +
+    deletionUndo("unfinished") + deletionUndo("routine") + weeklyRecommendation() +
     orderedRoutines().map(r=>`<section class="panel"><div class="row between"><h2>${esc(r.name)}</h2>
     ${routineWeekdays(r) ? `<span class="workout-day">${esc(routineWeekdays(r))}</span>` : ""}</div>
     <p class="muted">${esc(r.kind)} · ${r.exercises.length} exercises${r.removedExercises?.length ? " · "+r.removedExercises.length+" removed" : ""}</p><div class="row">
@@ -196,9 +198,13 @@ function workouts() {
 }
 function deletionUndo(kind) {
   if (trashedItem?.kind!==kind) return "";
-  const action=kind==="routine" ? "restore-routine" : "restore-history";
+  const [action,label]={
+    routine:["restore-routine","Undo routine deletion"],
+    history:["restore-history","Undo workout deletion"],
+    unfinished:["restore-unfinished-workout","Undo discard"]
+  }[kind];
   return `<div class="panel row"><span>${esc(trashedItem.name)} moved to Deleted items.</span>
-    ${button(action,kind==="routine" ? "Undo routine deletion" : "Undo workout deletion",idAttr(trashedItem.id))}</div>`;
+    ${button(action,label,idAttr(trashedItem.id))}</div>`;
 }
 function canRestoreLegPreset() {
   return !findRoutine(LEG_ROUTINE_ID) && !state.deleted.routines.some(entry => entry.routine.id === LEG_ROUTINE_ID);
@@ -210,7 +216,18 @@ function deletedItems() {
   const deletedHistory = state.deleted.history.map(session => `<div class="item row between">
     <div><strong>${esc(session.name)}</strong><div class="muted">${esc(when(session.date))} · ${totals(session.exercises).count} sets</div></div>
     <div class="row">${button("restore-history","Restore",idAttr(session.id))}${button("purge-history","Delete permanently",idAttr(session.id)+' class="danger"')}</div></div>`).join("");
-  return heading("Deleted items","Restore a routine or saved workout on this device.") + link("workouts","Back to workouts") +
+  const unfinished=state.deleted.unfinished.map(({id,discardedAt,workout})=>{
+    const summary=totals(workout.exercises);
+    return `<div class="item row between"><div><strong>${esc(workout.name)}</strong>
+      <div class="muted">${esc(when(discardedAt))} · ${summary.count}/${summary.slots} sets logged</div></div>
+      <div class="row">${button("restore-unfinished-workout","Restore",idAttr(id)+
+        ` aria-label="Restore unfinished ${esc(workout.name)}" ${state.active ? "disabled" : ""}`)}
+      ${button("purge-unfinished-workout","Delete permanently",idAttr(id)+' class="danger"')}</div></div>`;
+  }).join("");
+  return heading("Deleted items","Restore a routine or workout on this device.") + link("workouts","Back to workouts") +
+    `<section class="panel" aria-labelledby="deleted-unfinished-title"><h2 id="deleted-unfinished-title">Unfinished workouts</h2>
+      ${unfinished && state.active ? empty("Save your active workout or move it to Deleted items before restoring another.") : ""}
+      ${unfinished || empty("No discarded unfinished workouts.")}</section>` +
     `<section class="panel"><h2>Deleted routines</h2>${deletedRoutines || empty("No deleted routines.")}</section>
     <section class="panel"><h2>Deleted workout sessions</h2>${deletedHistory || empty("No deleted workout sessions.")}</section>` +
     (canRestoreLegPreset() ? `<section class="panel"><h2>Original Leg day routine</h2>
@@ -323,7 +340,7 @@ function settings() {
   <div class="section-shortcuts">${link("gyms","Gym profiles")}${link("apple","Apple workouts")}${link("recovery","Recovery records")}${link("photos","Progress photos")}</div></section>
   <section class="panel"><h2>Install on iPhone</h2><p>In Safari, open Share and choose Add to Home Screen. Open the tracker online once from the Home Screen to prepare offline use.</p>
   <p class="muted">On a new installation, restore a private JSON backup if your history is missing.</p></section>
-  <p class="muted">Version 2.8.5</p>`;
+  <p class="muted">Version 2.8.6</p>`;
 }
 function restSettings(showSound = false) {
   const { duration, sound, vibrateRest, vibrateSets } = state.timerPreferences;
@@ -1269,10 +1286,9 @@ document.addEventListener("click", event=>{
       a.elapsed=elapsed(a);
       a.runningSince=a.runningSince === null ? Date.now() : null;
       persist(); break;
-    case "discard":
-      if (!confirm("Discard this unfinished workout?")) return;
-      state.active=null;
-      startTimer(0,""); break;
+    case "discard": return discardUnfinishedWorkout();
+    case "restore-unfinished-workout": return restoreUnfinishedWorkout(id);
+    case "purge-unfinished-workout": return purgeUnfinishedWorkout(id);
     case "reset":
       if (!confirm("Reset this workout and clear its completed sets?" +
         (a.removedExercises?.length ? " This also clears the Removed exercises list." : ""))) return;

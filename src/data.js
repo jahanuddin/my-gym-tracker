@@ -27,7 +27,7 @@ function legExercises(sets) {
 
 const LEG_ROUTINE_ID = "leg-day";
 const legRoutine = () => ({ id: LEG_ROUTINE_ID, name: "Leg day", kind: "Lower body", exercises: legExercises() });
-const emptyDeleted = () => ({ routines: [], history: [] });
+const emptyDeleted = () => ({ routines: [], history: [], unfinished: [] });
 
 function machineExercise(machine) {
   return {
@@ -123,9 +123,20 @@ const validSession = h => h && optional(h.programId,id) &&
   optional(h.programDay,day) && optional(h.gym,validGymRef) && id(h.id) && date(h.date) && text(h.name) && text(h.notes, 2000) &&
   nullable(h.duration, v => between(v, 0, Number.MAX_SAFE_INTEGER)) && list(h.exercises, validExercise, 100);
 const validPlan = p => p && id(p.id) && id(p.routineId) && day(p.day);
+const validActiveWorkout = a => validRoutine(a) && text(a.notes,2000) &&
+  optional(a.programId,id) && optional(a.programStep,n=>whole(n,0,Number.MAX_SAFE_INTEGER)) && optional(a.programDay,day) &&
+  optional(a.focus,value=>typeof value==="boolean") && optional(a.focusExercise,index=>whole(index,0,99)) &&
+  optional(a.logDay,day) && optional(a.historicalMinutes,n=>nullable(n,value=>between(value,0,1440))) &&
+  between(a.elapsed,0,Number.MAX_SAFE_INTEGER) && nullable(a.runningSince,v=>between(v,0,MAX_TIMESTAMP));
+function validDeletedWorkouts(entries) {
+  return list(entries,entry=>entry && id(entry.id) && whole(entry.discardedAt,0,MAX_TIMESTAMP) &&
+    typeof entry.wasRunning==="boolean" && validActiveWorkout(entry.workout) &&
+    entry.workout.runningSince===null && (!entry.wasRunning || !entry.workout.logDay),Infinity) &&
+    new Set(entries.map(entry=>entry.id)).size===entries.length;
+}
 const validDeleted = d => d && list(d.routines, entry => entry && validRoutine(entry.routine) &&
   list(entry.plans, p => validPlan(p) && p.routineId === entry.routine.id, 5000), Infinity) &&
-  list(d.history, validSession, Infinity);
+  list(d.history, validSession, Infinity) && optional(d.unfinished,validDeletedWorkouts);
 function readState(raw) {
   if (raw?.version === undefined || raw.version === 1) return migrate(raw);
   if (raw.version !== 2 || !["dark", "light"].includes(raw.theme) ||
@@ -140,11 +151,7 @@ function readState(raw) {
       !optional(raw.muscleGoal,validMuscleGoal) ||
       !optional(raw.weeklyGoal,goal=>whole(goal,1,7)) ||
       !optional(raw.autoCollapse,value=>typeof value==="boolean") ||
-      !nullable(raw.active, a => validRoutine(a) && text(a.notes, 2000) &&
-        optional(a.programId,id) && optional(a.programStep,n=>whole(n,0,Number.MAX_SAFE_INTEGER)) && optional(a.programDay,day) &&
-        optional(a.focus,value=>typeof value==="boolean") && optional(a.focusExercise,index=>whole(index,0,99)) &&
-        optional(a.logDay,day) && optional(a.historicalMinutes,n=>nullable(n,value=>between(value,0,1440))) &&
-        between(a.elapsed, 0, Number.MAX_SAFE_INTEGER) && nullable(a.runningSince, v => between(v, 0, MAX_TIMESTAMP))) ||
+      !nullable(raw.active,validActiveWorkout) ||
       !between(raw.timer?.deadline, 0, MAX_TIMESTAMP) || !text(raw.timer.name) ||
       (raw.timer.remaining !== undefined && !nullable(raw.timer.remaining, v => between(v, 1, 3600000))) ||
       (raw.timerPreferences !== undefined && !(raw.timerPreferences &&
@@ -159,7 +166,7 @@ function readState(raw) {
     active={...active,runningSince:now};
   }
   return withPresets({
-    ...raw, active, unit:raw.unit ?? "kg", accent:raw.accent ?? "lime", deleted: raw.deleted ?? emptyDeleted(), timer: { ...emptyTimer(), ...raw.timer },
+    ...raw, active, unit:raw.unit ?? "kg", accent:raw.accent ?? "lime", deleted: {...emptyDeleted(), ...raw.deleted}, timer: { ...emptyTimer(), ...raw.timer },
     timerPreferences:{...defaultTimerPreferences(),...raw.timerPreferences}, coach:{...emptyCoach(),...raw.coach},
     dashboard:raw.dashboard ?? dashboardDefaults(), backup:raw.backup ?? migratedBackup(raw.history), weeklyGoal:raw.weeklyGoal ?? 3,
     autoCollapse:raw.autoCollapse ?? true
