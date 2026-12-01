@@ -17,7 +17,7 @@ class FixedDate extends Date {
 function tracker(check) {
   const data=new Map();
   const elements=new Map();
-  const element=()=>({addEventListener(){},setAttribute(){},querySelectorAll(){return [];}});
+  const element=()=>({addEventListener(){},setAttribute(){},querySelectorAll(){return [];},querySelector(){return null;}});
   const document={
     documentElement:{dataset:{}},
     getElementById(id) {
@@ -198,17 +198,85 @@ test("preserves removed exercises and their logged sets in an unfinished workout
   assert.equal(totals(restored.exercises).count,1);
 `));
 
-test("shows a completed previous weight beside the current value",()=>tracker(`
+test("shows previous weight and reps beside the current values",()=>tracker(`
   const current=setRow(30,10);
   const prior={...setRow(25,12),done:true};
-  const field=setWeightInput(current,prior,1,0);
-  assert(field.includes("(last 25 kg)"));
-  assert(field.includes('value="30"'));
-  assert(field.includes('aria-describedby="previous-weight-1-0"'));
-  assert.equal(lastSetDetail(prior),"Last time · 12 reps");
-  assert.equal(previousWeightText({...prior,done:false}),"");
-  assert.equal(previousWeightText({...prior,minutes:8}),"");
-  assert.equal(previousWeightText({...prior,weight:0}),"(last 0 kg)");
+  const fields=setLoadInputs(current,prior,"1-0");
+  assert(fields.includes("(last 25 kg)"));
+  assert(fields.includes("(last 12)"));
+  assert(fields.includes('value="30"'));
+  assert(fields.includes('value="10"'));
+  assert(fields.includes('aria-describedby="previous-weight-1-0"'));
+  assert(fields.includes('aria-describedby="previous-reps-1-0"'));
+  assert.equal(lastSetDetail(prior,true),"");
+  assert.equal(lastSetDetail({...prior,minutes:8},true),"Last time · 8 min");
+  assert.equal(lastSetDetail(null,true),"No matching set logged yet.");
+  assert.equal(previousSetHint({...prior,done:false},"reps"),"");
+  assert.equal(previousSetHint({...prior,minutes:8},"reps"),"");
+  assert.equal(previousSetHint({...prior,weight:0},"weight"),"(last 0 kg)");
   state.unit="lb";
-  assert.equal(previousWeightText(prior),"(last 55.12 lb)");
+  assert.equal(previousSetHint(prior,"weight"),"(last 55.12 lb)");
+  assert.equal(previousSetHint(prior,"reps"),"(last 12)");
+`));
+
+test("round-trips discarded workouts in backups and resumes without counting time in Deleted items",()=>tracker(`
+  start(legRoutine());
+  state.active.runningSince=Date.now()-120000;
+  state.active.focus=true;
+  state.active.focusExercise=1;
+  state.active.notes="Sample unfinished note";
+  state.active.exercises[0].sets[0]={...setRow(65,11),done:true,rir:2};
+  removeWorkoutExercise(state.active,2);
+  state.timer={deadline:Date.now()+45000,remaining:null,name:"Leg press"};
+  discardUnfinishedWorkout();
+  assert.equal(state.active,null);
+  assert.equal(state.timer.deadline,0);
+  assert.equal(state.history.length,0);
+  state=readState(JSON.parse(localStorage.getItem(KEY)));
+  const [entry]=state.deleted.unfinished;
+  assert.equal(entry.workout.runningSince,null);
+  assert.equal(entry.workout.elapsed,120000);
+  assert.equal(entry.workout.notes,"Sample unfinished note");
+  assert.equal(entry.workout.removedExercises.length,1);
+  assert.equal(entry.workout.exercises[0].sets[0].weight,65);
+  restoreUnfinishedWorkout(entry.id);
+  assert.equal(state.active.runningSince,Date.now());
+  assert.equal(state.active.elapsed,120000);
+  assert.equal(state.active.focusExercise,1);
+  assert.equal(state.active.exercises[0].sets[0].done,true);
+  assert.equal(state.deleted.unfinished.length,0);
+`));
+
+test("preserves paused dates and active workouts when restoring an unfinished workout",()=>tracker(`
+  const old=freshState();
+  delete old.deleted.unfinished;
+  state=readState(old);
+  assert.equal(state.deleted.unfinished.length,0);
+  start(legRoutine(),{logDay:"2026-12-01"});
+  state.active.historicalMinutes=22;
+  discardUnfinishedWorkout();
+  const entry=state.deleted.unfinished[0];
+  start(legRoutine());
+  const active=state.active;
+  restoreUnfinishedWorkout(entry.id);
+  assert.equal(state.active,active);
+  assert.equal(state.deleted.unfinished[0],entry);
+  discardUnfinishedWorkout();
+  restoreUnfinishedWorkout(entry.id);
+  assert.equal(state.active.logDay,"2026-12-01");
+  assert.equal(state.active.historicalMinutes,22);
+  assert.equal(state.active.runningSince,null);
+  assert.equal(state.deleted.unfinished.length,1);
+  purgeUnfinishedWorkout(state.deleted.unfinished[0].id);
+  assert.equal(state.deleted.unfinished.length,0);
+`));
+
+test("keeps an unfinished workout active if discarding fails to save",()=>tracker(`
+  start(legRoutine());
+  const active=state.active;
+  localStorage.setItem(KEY,JSON.stringify(freshState()));
+  discardUnfinishedWorkout();
+  assert.equal(state.active,active);
+  assert.equal(state.deleted.unfinished.length,0);
+  assert.match($("warning").textContent,/Another tab changed/);
 `));

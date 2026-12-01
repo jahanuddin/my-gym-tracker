@@ -165,18 +165,19 @@ function restoreWorkoutExercise(workout,id) {
   return {exercise,index};
 }
 
-function lastSetDetail(set) {
-  if (!set?.done) return "";
-  return "Last time · "+(set.minutes===null ? set.reps+(set.reps===1 ? " rep" : " reps") : fmt(set.minutes)+" min");
+function lastSetDetail(set,showEmpty=false) {
+  if (!set?.done) return showEmpty ? "No matching set logged yet." : "";
+  return set.minutes===null ? "" : "Last time · "+fmt(set.minutes)+" min";
 }
-function previousWeightText(set) {
-  return set?.done && set.minutes===null ? "(last "+massLabel(set.weight)+")" : "";
+function previousSetHint(set,field) {
+  if (!set?.done || set.minutes!==null) return "";
+  const value=field==="weight" ? massLabel(set.weight) : set.reps;
+  return "(last "+value+")";
 }
-function setWeightInput(set, previous, exerciseIndex, row) {
-  return massInput("Weight","weight",set.weight,0,1000,{
-    hintId:"previous-weight-"+exerciseIndex+"-"+row,
-    hintText:previousWeightText(previous)
-  });
+function setLoadInputs(set,previous,rowKey) {
+  const hint=field=>rowKey ? {hintId:"previous-"+field+"-"+rowKey,hintText:previousSetHint(previous,field)} : undefined;
+  return massInput("Weight","weight",set.weight,0,1000,hint("weight"))+
+    numeric("Reps","reps",set.reps,1,200,1,hint("reps"));
 }
 function refreshPreviousSets(card,exercise) {
   const history=latestExercise(state.history,exerciseKey(exercise));
@@ -184,16 +185,61 @@ function refreshPreviousSets(card,exercise) {
     const index=Number(row.dataset.set);
     const previous=comparableSet(exercise.sets[index],index,exercise.sets,history?.exercise.sets);
     const detail=row.querySelector("[data-last-set-detail]");
-    const text=lastSetDetail(previous);
-    detail.textContent=text || (focusMode ? "No matching set logged yet." : "");
-    detail.hidden=!detail.textContent;
-    const hint=row.querySelector("[data-previous-weight]");
-    if (!hint) continue;
-    const weight=previousWeightText(previous);
-    hint.textContent=weight;
-    hint.hidden=!weight;
-    const field=row.querySelector('[data-field="weight"]');
-    if (weight) field.setAttribute("aria-describedby",hint.id);
-    else field.removeAttribute("aria-describedby");
+    const detailText=lastSetDetail(previous,focusMode);
+    detail.textContent=detailText;
+    detail.hidden=!detailText;
+    for (const hint of row.querySelectorAll("[data-previous-for]")) {
+      const field=hint.dataset.previousFor;
+      const hintText=previousSetHint(previous,field);
+      hint.textContent=hintText;
+      hint.hidden=!hintText;
+      const input=row.querySelector('[data-field="'+field+'"]');
+      if (hintText) input.setAttribute("aria-describedby",hint.id);
+      else input.removeAttribute("aria-describedby");
+    }
   }
+}
+
+function saveUnfinishedWorkouts(unfinished,active=state.active,timer=state.timer) {
+  const previous=state;
+  state={...state,active,timer,deleted:{...state.deleted,unfinished}};
+  if (persist()) return true;
+  state=previous;
+  return false;
+}
+function discardUnfinishedWorkout() {
+  const active=state.active;
+  if (!active || !confirm("Move this unfinished workout to Deleted items?")) return;
+  const discardedAt=Date.now();
+  const entry={id:uid(),discardedAt,wasRunning:active.runningSince!==null && !active.logDay,
+    workout:{...active,elapsed:elapsed(active,discardedAt),runningSince:null}};
+  if (!saveUnfinishedWorkouts([entry,...state.deleted.unfinished],null,emptyTimer())) return;
+  removedSet=null;
+  focusMode=false;
+  trashedItem={kind:"unfinished",id:entry.id,name:active.name};
+  notify("Unfinished workout moved to Deleted items.");
+  render();
+  $("content").querySelector('[data-action="restore-unfinished-workout"]')?.focus();
+}
+function restoreUnfinishedWorkout(id) {
+  const entry=state.deleted.unfinished.find(item=>item.id===id);
+  if (!entry) return;
+  if (state.active) return notify("Save your active workout or move it to Deleted items first.");
+  if (editor) return notify("Save or cancel routine edits first.");
+  const active={...entry.workout,runningSince:entry.wasRunning ? Date.now() : null};
+  if (!saveUnfinishedWorkouts(state.deleted.unfinished.filter(item=>item!==entry),active,emptyTimer())) return;
+  if (trashedItem?.id===id) trashedItem=null;
+  removedSet=null;
+  shortDraft=null;
+  focusMode=Boolean(active.focus);
+  notify("Unfinished workout restored.");
+  go("workouts");
+}
+function purgeUnfinishedWorkout(id) {
+  const remaining=state.deleted.unfinished.filter(item=>item.id!==id);
+  if (remaining.length===state.deleted.unfinished.length || !confirm("Permanently delete this unfinished workout?")) return;
+  if (!saveUnfinishedWorkouts(remaining)) return;
+  if (trashedItem?.id===id) trashedItem=null;
+  notify("Unfinished workout permanently deleted.");
+  render();
 }

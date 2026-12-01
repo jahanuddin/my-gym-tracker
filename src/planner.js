@@ -52,6 +52,7 @@ function focusPanel(workout) {
   const last=latestExercise(state.history,exerciseKey(exercise));
   const ref=EXERCISE_CATALOG.find(item=>item.id===exercise.key);
   const previous=comparableSet(set,row,exercise.sets,last?.exercise.sets);
+  const detail=lastSetDetail(previous,true);
   return `<section class="panel feature" data-exercise="${index}">
     <div class="row">${exercisePicture(ref,true)}<div><h2>${esc(exercise.name)}</h2>
     <p class="muted">Set ${row+1} of ${exercise.sets.length} · ${setTypes[set.type]}${sideOf(set)==="both" ? "" : " · "+sideNames[sideOf(set)]}</p></div></div>
@@ -59,9 +60,9 @@ function focusPanel(workout) {
     ${exercise.notes ? `<p class="muted">Exercise notes · ${esc(exercise.notes)}</p>` : ""}
     ${lastExerciseSetup(last,exercise)}
     ${workout.logDay ? "" : `<div data-target-preview>${targetPreview(exercise)}</div>`}
-    <div data-set="${row}"><p class="muted" data-last-set-detail>${lastSetDetail(previous) || "No matching set logged yet."}</p>
+    <div data-set="${row}"><p class="muted" data-last-set-detail ${detail ? "" : "hidden"}>${detail}</p>
     <div class="fields">
-      ${set.minutes===null ? setWeightInput(set,previous,index,row)+numeric("Reps","reps",set.reps,1,200) :
+      ${set.minutes===null ? setLoadInputs(set,previous,index+"-"+row) :
         numeric("Cardio time (min)","minutes",set.minutes,0.1,1440,"any")}
       ${numeric("RIR","rir",set.rir,0,10)}${numeric("RPE","rpe",set.rpe,1,10,"any")}
       </div>${workout.logDay ? "" : `<p class="muted" data-rest-explanation>${restExplanation(exercise,set)}</p>`}

@@ -21,10 +21,6 @@ const massLabel = kg => massNumber(kg) + " " + massUnit();
 function massFieldValue(value,min,max) {
   return displayMass(value,value===min || value===max ? 8 : 4);
 }
-function massInput(label, field, value, min, max, {hintId, hintText}={}) {
-  const title=label+" ("+massUnit()+")";
-  const caption=hintId ? `<span class="weight-caption"><span id="${hintId}-label">${title}</span>
-    <small id="${hintId}" data-previous-weight ${hintText ? "" : "hidden"}>${esc(hintText)}</small></span>` : title;
-  const attributes=hintId ? `aria-labelledby="${hintId}-label"${hintText ? ` aria-describedby="${hintId}"` : ""}` : "";
-  return numeric(caption,field,massFieldValue(value,min,max),displayMass(min,8),displayMass(max,8),"any",attributes);
+function massInput(label, field, value, min, max, hint) {
+  return numeric(label+" ("+massUnit()+")",field,massFieldValue(value,min,max),displayMass(min,8),displayMass(max,8),"any",hint);
 }
